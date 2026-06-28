@@ -1,0 +1,66 @@
+{
+  "name": "effect-surrealdb",
+  "version": "0.0.0",
+  "description": "Effect bindings for SurrealDB — Live Queries as Streams, SurrealQL results decoded through Schema, connections managed with Scope.",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "packageManager": "pnpm@10.33.0",
+  "engines": {
+    "node": ">=20"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "vitest run"
+  },
+  "peerDependencies": {
+    "@surrealdb/node": "^3.0.0",
+    "@surrealdb/wasm": "^3.0.0",
+    "effect": "^3.21.0",
+    "surrealdb": "^2.0.1"
+  },
+  "peerDependenciesMeta": {
+    "@surrealdb/node": {
+      "optional": true
+    },
+    "@surrealdb/wasm": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@effect/language-service": "^0.86.2",
+    "@effect/vitest": "^0.29.0",
+    "@eslint/js": "^10.0.1",
+    "@surrealdb/node": "^3.0.3",
+    "@surrealdb/wasm": "^3.0.3",
+    "@types/node": "^24.13.2",
+    "effect": "^3.21.4",
+    "eslint": "^10.6.0",
+    "eslint-config-prettier": "^10.1.8",
+    "prettier": "^3.9.1",
+    "surrealdb": "^2.0.4",
+    "tslib": "^2.8.1",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.62.0",
+    "vitest": "^3.2.6"
+  }
+}

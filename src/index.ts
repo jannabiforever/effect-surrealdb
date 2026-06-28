@@ -1,0 +1,6 @@
+export * from "./error.js"
+export * from "./surreal.js"
+export * from "./query.js"
+export * from "./live-query.js"
+export * from "./repository.js"
+export * from "./codecs.js"
