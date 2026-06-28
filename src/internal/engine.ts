@@ -1,20 +1,20 @@
-import type { Surreal as SurrealClient } from "surrealdb"
+/**
+ * Engine classification by endpoint scheme, used to gate engine-specific features (live queries).
+ *
+ * The node-vs-wasm choice for embedded endpoints is the caller's, made by injecting the matching
+ * engine map — it can't be inferred from the scheme (both register `mem://`), so both collapse to
+ * `"embedded"`.
+ */
+export type Engine = "websocket" | "http" | "embedded"
 
-/** Supported connection engines. Live queries require WebSocket or an embedded engine. */
-export type Engine = "websocket" | "http" | "node" | "wasm"
-
-/** Whether the engine can serve live queries (everything except plain HTTP). */
+/** Live queries are available on every engine except plain HTTP. */
 export const supportsLive = (engine: Engine): boolean => engine !== "http"
 
-/** Infer the engine from a connection endpoint scheme. */
+/** Classify the engine from a connection endpoint's scheme. */
 export const engineFromEndpoint = (endpoint: string): Engine => {
-  if (endpoint.startsWith("ws")) return "websocket"
-  if (endpoint.startsWith("http")) return "http"
-  if (endpoint.startsWith("mem") || endpoint.startsWith("indxdb")) return "wasm"
-  if (endpoint.startsWith("surrealkv") || endpoint.startsWith("rocksdb")) return "node"
-  return "websocket"
+  const i = endpoint.indexOf(":")
+  const scheme = (i === -1 ? endpoint : endpoint.slice(0, i)).toLowerCase()
+  if (scheme === "ws" || scheme === "wss") return "websocket"
+  if (scheme === "http" || scheme === "https") return "http"
+  return "embedded"
 }
-
-// TODO(v1): build `new Surreal({ engines })`, lazily importing @surrealdb/node / @surrealdb/wasm
-//           (optional peers) only when the inferred engine needs them.
-export type ClientFactory = () => SurrealClient
