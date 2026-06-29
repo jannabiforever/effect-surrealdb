@@ -8,6 +8,7 @@ import type {
   Engines,
   NamespaceDatabase,
   SqlExportOptions,
+  SurrealSession,
   Token,
   Tokens,
   VersionInfo
@@ -33,6 +34,13 @@ export class Surreal extends Context.Tag("effect-surrealdb/Surreal")<
   Surreal,
   SurrealConnection
 >() {}
+
+/**
+ * The session that auth and session-variable operations act on: a `SurrealSession`, which both the
+ * primary connection and a forked session satisfy. Provided by the connection `layer`; swapped to a
+ * forked session within {@link withSession}.
+ */
+export class Session extends Context.Tag("effect-surrealdb/Session")<Session, SurrealSession>() {}
 
 /** Options for opening a connection. */
 export interface SurrealOptions {
@@ -79,21 +87,29 @@ export const make = (
     ({ client }) => Effect.tryPromise(() => client.close()).pipe(Effect.ignore)
   )
 
-/** Derives the {@link Queryable} service from the live connection. */
-const queryableLayer = Layer.effect(
-  Queryable,
-  Effect.map(Surreal, ({ client }) => client)
+/** Derives the {@link Queryable} and {@link Session} services from the live connection. */
+const derivedLayer = Layer.merge(
+  Layer.effect(
+    Queryable,
+    Effect.map(Surreal, ({ client }) => client)
+  ),
+  Layer.effect(
+    Session,
+    Effect.map(Surreal, ({ client }) => client)
+  )
 )
 
-/** A `Layer` providing the {@link Surreal} and {@link Queryable} services from static options. */
-export const layer = (options: SurrealOptions): Layer.Layer<Surreal | Queryable, ConnectionError> =>
-  Layer.provideMerge(queryableLayer, Layer.scoped(Surreal, make(options)))
+/** A `Layer` providing the {@link Surreal}, {@link Queryable} and {@link Session} services. */
+export const layer = (
+  options: SurrealOptions
+): Layer.Layer<Surreal | Queryable | Session, ConnectionError> =>
+  Layer.provideMerge(derivedLayer, Layer.scoped(Surreal, make(options)))
 
-/** A `Layer` providing the {@link Surreal} and {@link Queryable} services from a resolved `Config`. */
+/** As {@link layer}, sourcing options from a resolved `Config`. */
 export const layerConfig = (
   config: Config.Config<SurrealOptions>
-): Layer.Layer<Surreal | Queryable, ConnectionError | ConfigError.ConfigError> =>
-  Layer.provideMerge(queryableLayer, Layer.scoped(Surreal, Effect.flatMap(config, make)))
+): Layer.Layer<Surreal | Queryable | Session, ConnectionError | ConfigError.ConfigError> =>
+  Layer.provideMerge(derivedLayer, Layer.scoped(Surreal, Effect.flatMap(config, make)))
 
 /**
  * A `Config` for the common root-auth setup, read from the environment:
@@ -115,68 +131,68 @@ export const configRoot: Config.Config<SurrealOptions> = Config.map(
   })
 )
 
-/** Switch the active namespace/database on the connection. */
+/** Switch the active namespace/database on the session. */
 export const use = (
   what: NamespaceDatabase
-): Effect.Effect<NamespaceDatabase, ConnectionError, Surreal> =>
-  Effect.flatMap(Surreal, ({ client }) =>
+): Effect.Effect<NamespaceDatabase, ConnectionError, Session> =>
+  Effect.flatMap(Session, (session) =>
     Effect.tryPromise({
-      try: () => client.use(what),
+      try: () => session.use(what),
       catch: (cause) => new ConnectionError({ cause })
     })
   )
 
-/** Authenticate the current session, returning the issued tokens. */
-export const signin = (auth: AnyAuth): Effect.Effect<Tokens, AuthError, Surreal> =>
-  Effect.flatMap(Surreal, ({ client }) =>
+/** Authenticate the session, returning the issued tokens. */
+export const signin = (auth: AnyAuth): Effect.Effect<Tokens, AuthError, Session> =>
+  Effect.flatMap(Session, (session) =>
     Effect.tryPromise({
-      try: () => client.signin(auth),
+      try: () => session.signin(auth),
       catch: (cause) => new AuthError({ cause })
     })
   )
 
 /** Sign up against a record access method, returning the issued tokens. */
-export const signup = (auth: AccessRecordAuth): Effect.Effect<Tokens, AuthError, Surreal> =>
-  Effect.flatMap(Surreal, ({ client }) =>
+export const signup = (auth: AccessRecordAuth): Effect.Effect<Tokens, AuthError, Session> =>
+  Effect.flatMap(Session, (session) =>
     Effect.tryPromise({
-      try: () => client.signup(auth),
+      try: () => session.signup(auth),
       catch: (cause) => new AuthError({ cause })
     })
   )
 
-/** Authenticate the current session with an existing token. */
-export const authenticate = (token: Token | Tokens): Effect.Effect<Tokens, AuthError, Surreal> =>
-  Effect.flatMap(Surreal, ({ client }) =>
+/** Authenticate the session with an existing token. */
+export const authenticate = (token: Token | Tokens): Effect.Effect<Tokens, AuthError, Session> =>
+  Effect.flatMap(Session, (session) =>
     Effect.tryPromise({
-      try: () => client.authenticate(token),
+      try: () => session.authenticate(token),
       catch: (cause) => new AuthError({ cause })
     })
   )
 
-/** Invalidate the current session's authentication. */
-export const invalidate: Effect.Effect<void, AuthError, Surreal> = Effect.flatMap(
-  Surreal,
-  ({ client }) =>
+/** Invalidate the session's authentication. */
+export const invalidate: Effect.Effect<void, AuthError, Session> = Effect.flatMap(
+  Session,
+  (session) =>
     Effect.tryPromise({
-      try: () => client.invalidate(),
+      try: () => session.invalidate(),
       catch: (cause) => new AuthError({ cause })
     })
 )
 
 /** Define a session parameter usable as `$name` in subsequent queries (SurrealQL `LET`). */
-export const setParam = (name: string, value: unknown): Effect.Effect<void, QueryError, Surreal> =>
-  Effect.flatMap(Surreal, ({ client }) =>
+export const setParam = (name: string, value: unknown): Effect.Effect<void, QueryError, Session> =>
+  Effect.flatMap(Session, (session) =>
     Effect.tryPromise({
-      try: () => client.set(name, value),
+      try: () => session.set(name, value),
       catch: (cause) => new QueryError({ query: `LET $${name}`, cause })
     })
   )
 
 /** Remove a previously defined session parameter. */
-export const unsetParam = (name: string): Effect.Effect<void, QueryError, Surreal> =>
-  Effect.flatMap(Surreal, ({ client }) =>
+export const unsetParam = (name: string): Effect.Effect<void, QueryError, Session> =>
+  Effect.flatMap(Session, (session) =>
     Effect.tryPromise({
-      try: () => client.unset(name),
+      try: () => session.unset(name),
       catch: (cause) => new QueryError({ query: `UNSET $${name}`, cause })
     })
   )
@@ -243,5 +259,30 @@ export const transaction = <A, E, R>(
         Exit.isFailure(exit)
           ? Effect.tryPromise(() => txn.cancel()).pipe(Effect.ignore)
           : Effect.void
+    )
+  )
+
+/**
+ * Run `effect` against a freshly forked session with its own namespace, database, authentication,
+ * and parameters — isolated from the primary connection but sharing it. The session is destroyed
+ * when `effect` completes.
+ *
+ * The fork is supplied as both {@link Session} and {@link Queryable}, so auth/use and queries within
+ * `effect` act on it.
+ */
+export const withSession = <A, E, R>(
+  effect: Effect.Effect<A, E, R>
+): Effect.Effect<A, E | ConnectionError, Surreal | Exclude<R, Session | Queryable>> =>
+  Effect.flatMap(Surreal, ({ client }) =>
+    Effect.acquireUseRelease(
+      Effect.tryPromise({
+        try: () => client.forkSession(),
+        catch: (cause) => new ConnectionError({ cause })
+      }),
+      (session) =>
+        effect.pipe(
+          Effect.provide(Context.make(Session, session).pipe(Context.add(Queryable, session)))
+        ),
+      (session) => Effect.tryPromise(() => session.reset()).pipe(Effect.ignore)
     )
   )

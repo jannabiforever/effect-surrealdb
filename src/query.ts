@@ -1,4 +1,4 @@
-import { Effect, ParseResult, Schema } from "effect"
+import { Effect, Option, ParseResult, Schema, Stream } from "effect"
 import { QueryError } from "./error.js"
 import { Queryable } from "./queryable.js"
 
@@ -43,6 +43,29 @@ export const query = <A, I>(
             })
           )
   )
+
+/**
+ * Run a single-statement query and yield its rows incrementally as a `Stream`, decoding each row
+ * through `schema`. Use for large result sets; `schema` describes one row (not an array).
+ */
+export const queryStream = <A, I>(
+  schema: Schema.Schema<A, I>,
+  surql: string,
+  vars?: Record<string, unknown>
+): Stream.Stream<A, QueryError | ParseResult.ParseError, Queryable> => {
+  const decode = Schema.decodeUnknown(schema)
+  return Stream.unwrap(
+    Effect.map(Queryable, (q) =>
+      Stream.fromAsyncIterable(
+        q.query(surql, vars).stream(),
+        (cause) => new QueryError({ query: surql, cause })
+      )
+    )
+  ).pipe(
+    Stream.filterMap((frame) => (frame.isValue() ? Option.some(frame.value) : Option.none())),
+    Stream.mapEffect(decode)
+  )
+}
 
 /**
  * Call a built-in or user-defined SurrealDB function (e.g. `fn::greet`) and decode its result

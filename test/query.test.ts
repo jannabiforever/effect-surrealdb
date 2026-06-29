@@ -1,10 +1,10 @@
 import { createNodeEngines } from "@surrealdb/node"
-import { Effect, Schema } from "effect"
+import { Chunk, Effect, Schema, Stream } from "effect"
 import { RecordId } from "surrealdb"
 import { describe, expect, it } from "vitest"
 import { RecordIdFromSelf } from "../src/codecs.js"
 import { QueryError } from "../src/error.js"
-import { query, run, runFunction } from "../src/query.js"
+import { query, queryStream, run, runFunction } from "../src/query.js"
 import { layer } from "../src/surreal.js"
 
 const memLayer = layer({
@@ -68,6 +68,23 @@ describe("query", () => {
     )
     expect(error).toBeInstanceOf(QueryError)
     expect((error as QueryError).cause).toMatch(/exactly one statement/)
+  })
+})
+
+describe("queryStream", () => {
+  it("streams rows decoded through a schema", async () => {
+    const Item = Schema.Struct({ n: Schema.Number })
+    const program = Effect.gen(function* () {
+      for (let i = 1; i <= 3; i++) {
+        yield* run(`CREATE item:${i} SET n = ${i}`)
+      }
+      return yield* Stream.runCollect(queryStream(Item, "SELECT n FROM item ORDER BY n"))
+    })
+
+    const items = Chunk.toReadonlyArray(
+      await Effect.runPromise(program.pipe(Effect.provide(memLayer)))
+    )
+    expect(items.map((i) => i.n)).toEqual([1, 2, 3])
   })
 })
 
