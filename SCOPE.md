@@ -49,3 +49,9 @@ Coverage boundary for `effect-surrealdb` against **effect@v3** and **surrealdb@v
    reports no support (`UnsupportedEngineError`); the embedded engines report support but do not
    deliver, so live needs a WebSocket connection in practice.
 3. `@surrealdb/node` and `@surrealdb/wasm` are **optional peer dependencies**, injected via `engines`.
+4. Transactions and sessions are exposed via swappable services — `Queryable` (what queries run
+   against) and `Session` (the auth/variable session). The connection `layer` provides both; inside
+   `transaction` / `withSession` they are rebound to the transaction handle / forked session, so the
+   same `query` / `Crud` / `Repository` / auth ops run unchanged within.
+5. Record-id ranges only filter via the literal `table:a..=b` syntax (not as bound params), so
+   `selectRange` / `removeRange` interpolate the SDK's escaped `RecordIdRange.toString()`.

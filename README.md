@@ -19,7 +19,7 @@ pnpm add @surrealdb/wasm   # Browser embedded (mem://, indxdb://)
 
 ## Connect
 
-A connection is a `Layer` providing the `Surreal` service; it connects on acquire and closes on scope exit.
+A connection is a `Layer` providing the connection services; it connects on acquire and closes on scope exit.
 
 ```ts
 import { Effect, Schema } from "effect"
@@ -63,18 +63,24 @@ const DbLive = layer({
 
 Runtime effects are also available: `use`, `signin`, `signup`, `authenticate`, `invalidate`, `setParam`/`unsetParam` (session variables), and `version` / `exportDb` / `importDb` for administration.
 
+The layer provides three services, all satisfied by providing the layer:
+
+- **`Surreal`** — the connection itself (live queries, admin). Required by `live` / `version` / `exportDb` / `importDb`.
+- **`Queryable`** — what queries run against. Required by `query` / `run` / `runFunction` / `queryStream` / `Crud` / `Repository`; swapped to the transaction handle inside [`transaction`](#transactions).
+- **`Session`** — the auth/variable session. Required by `signin` / `signup` / `authenticate` / `invalidate` / `use` / `setParam` / `unsetParam`; swapped to a forked session inside [`withSession`](#sessions).
+
 ## Query
 
 `query` runs a single-statement query and decodes its result through a `Schema`. Bindings are passed as a record and are never string-interpolated.
 
 ```ts
 import { Schema } from "effect"
-import { query, run } from "effect-surrealdb"
+import { query, queryStream, run, runFunction } from "effect-surrealdb"
 
 const User = Schema.Struct({ name: Schema.String, age: Schema.Number })
 
 query(Schema.Array(User), "SELECT name, age FROM user WHERE age > $min", { min: 18 })
-// Effect<readonly User[], QueryError | ParseError, Surreal>
+// Effect<readonly User[], QueryError | ParseError, Queryable>
 
 run("CREATE user SET name = 'Alice'; CREATE user SET name = 'Bob'")
 // raw per-statement results — the escape hatch for multi-statement scripts
