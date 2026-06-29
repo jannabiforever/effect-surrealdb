@@ -4,36 +4,44 @@ Coverage boundary for `effect-surrealdb` against **effect@v3** and **surrealdb@v
 
 ## Decisions
 
-| Lever          | Decision                                                                      |
-| -------------- | ----------------------------------------------------------------------------- |
-| Engines        | **All** — WebSocket, HTTP, embedded (`@surrealdb/node`, `@surrealdb/wasm`)    |
-| API surface    | **Query-first** — `query()` + live + lifecycle; no public CRUD wrappers       |
-| Schema         | **Bidirectional repository** — encode inputs + decode results + scalar codecs |
-| Auth / session | **Connection essentials only** — `connect` / `use` / `signin`                 |
+| Lever          | Decision                                                                                     |
+| -------------- | -------------------------------------------------------------------------------------------- |
+| Engines        | **All** — WebSocket, HTTP, embedded (`@surrealdb/node`, `@surrealdb/wasm`)                   |
+| API surface    | **Query-first core** — `query()` + live + lifecycle, plus `Crud.*` wrappers and a repository |
+| Schema         | **Bidirectional repository** — encode inputs + decode results + scalar codecs                |
+| Auth / session | **Full** — signin/signup/authenticate/invalidate/use + session params                        |
 
 ## In scope
 
-- **Connection layer** — `connect` / `close` / `use` / `ping`, engine selected from the endpoint
-  scheme. WS & HTTP are built in; embedded engines are injected from optional peers.
-- **Auth (essentials)** — `signin`, sourced with `Config`.
-- **Query primitive** — `query(schema, surql, vars)` → `Effect`, decoded through `Schema`.
-- **Live queries** — `live` / `subscribeLive` / `kill` → `Stream`, `kill` on scope close.
-- **Scalar codecs** — `RecordId` / `Duration` / `Decimal` / `Datetime` / `Geometry` / `Uuid` ↔ `Schema`
-  (required by the bidirectional repository).
+- **Connection layer** — `connect` / `close`, engine selected from the endpoint scheme; lifecycle
+  bound to a `Scope` via `Layer`. WS & HTTP are built in; embedded engines are injected from
+  optional peers. Credentials/namespace/database are sourced statically or with `Config`.
+- **Auth & session** — `signin` / `signup` / `authenticate` / `invalidate` / `use` /
+  `setParam` (LET) / `unsetParam`.
+- **Query primitive** — `query(schema, surql, vars)` → `Effect`, decoded through `Schema`; plus
+  `run` (raw, multi-statement) and `runFunction`.
+- **CRUD wrappers** (`Crud.*`) — `select` / `create` / `insert` / `update` / `merge` / `patch` /
+  `upsert` / `remove` / `relate`, built on `query` with bound parameters.
 - **Repository** — model-`Schema`-driven, bidirectional CRUD built on the query primitive.
+- **Live** — full value (`live`) and diff mode (`liveDiff`) → `Stream`, subscription killed on
+  scope close.
+- **Admin** — `version` / `exportDb` / `importDb`.
+- **Scalar codecs** — `RecordId` (`FromSelf` / `FromString` / `FromParts`) / `Duration` / `Decimal` /
+  `Uuid` / `DateTime` / `Geometry`.
 - **Error model** — `ConnectionError` / `AuthError` / `QueryError` / `UnsupportedEngineError`
   (`Data.TaggedError`); decode failures surface as `ParseResult.ParseError`.
 
-## Out of scope (v1)
+## Not yet covered (post-1.0)
 
-- Public CRUD wrappers: `select` / `create` / `update` / `merge` / `patch` / `upsert` / `insert` /
-  `delete` / `relate` / `run` (absorbed by the repository, used internally).
-- Auth extensions: `signup` / `authenticate` / `invalidate` / `let` / `unset`.
-- Admin: `export` / `import` / `version` / `info` / `run` (function call).
+- Transactions (`beginTransaction`) and session forking (`newSession` / `forkSession`).
+- Unmanaged live subscriptions (`subscribeLive` / `liveOf`) and live over record-id ranges.
+- `INFO FOR …` helpers and SurrealML model export.
 
-## Design consequences
+## Design notes
 
-1. **Query-first × repository** → the repository is public; internally it reuses the SDK's
-   create/update/delete so RecordId handling and escaping stay the SDK's responsibility.
-2. **All engines × live** → HTTP cannot serve live queries (`UnsupportedEngineError`);
-   `@surrealdb/node` and `@surrealdb/wasm` are **optional peer dependencies**, loaded lazily.
+1. CRUD wrappers and the repository are expressed as bound SurrealQL through `query` (consistent,
+   injection-safe) rather than the SDK's fluent builders.
+2. **Live capability is checked via `client.isFeatureSupported(Features.LiveQueries)`** — HTTP
+   reports no support (`UnsupportedEngineError`); the embedded engines report support but do not
+   deliver, so live needs a WebSocket connection in practice.
+3. `@surrealdb/node` and `@surrealdb/wasm` are **optional peer dependencies**, injected via `engines`.

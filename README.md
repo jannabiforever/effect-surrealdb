@@ -61,7 +61,7 @@ const DbLive = layer({
 })
 ```
 
-`use(nsdb)` and `signin(auth)` are also available as runtime effects for switching namespace/database or re-authenticating.
+Runtime effects are also available: `use`, `signin`, `signup`, `authenticate`, `invalidate`, `setParam`/`unsetParam` (session variables), and `version` / `exportDb` / `importDb` for administration.
 
 ## Query
 
@@ -78,6 +78,29 @@ query(Schema.Array(User), "SELECT name, age FROM user WHERE age > $min", { min: 
 
 run("CREATE user SET name = 'Alice'; CREATE user SET name = 'Bob'")
 // raw per-statement results — the escape hatch for multi-statement scripts
+
+runFunction(Schema.String, "fn::greet", ["Alice"]) // call a DB function, decode the result
+```
+
+## Record operations
+
+`Crud.*` are thin, typed wrappers over SurrealDB's record operations, built on `query` with bound parameters. Each decodes the statement result (an array of affected records) through `schema`.
+
+```ts
+import { Schema } from "effect"
+import { Crud } from "effect-surrealdb"
+import { RecordId, Table } from "surrealdb"
+
+const Rows = Schema.Array(Schema.Struct({ name: Schema.String }))
+
+Crud.select(Rows, new Table("user"))
+Crud.create(Rows, new RecordId("user", "alice"), { name: "Alice" })
+Crud.insert(Rows, "user", [{ name: "A" }, { name: "B" }])
+Crud.merge(Rows, new RecordId("user", "alice"), { age: 30 })
+Crud.patch(Rows, new RecordId("user", "alice"), [{ op: "replace", path: "/name", value: "Al" }])
+Crud.upsert(Rows, new RecordId("user", "alice"), { name: "Alice" })
+Crud.remove(Rows, new RecordId("user", "alice"))
+Crud.relate(Rows, new RecordId("user", "a"), "knows", new RecordId("user", "b"), { since: 2026 })
 ```
 
 ## Codecs
@@ -96,7 +119,7 @@ const User = Schema.Struct({
 })
 ```
 
-Available: `RecordId`, `Duration`, `Decimal`, `Uuid`, `DateTime`, `Geometry` — each with a `*FromSelf` guard plus transforms (`*FromString`, `DatetimeFromDate`, `GeometryFromGeoJSON`).
+Available: `RecordId`, `Duration`, `Decimal`, `Uuid`, `DateTime`, `Geometry` — each with a `*FromSelf` guard plus transforms (`*FromString`, `RecordIdFromParts`, `DatetimeFromDate`, `GeometryFromGeoJSON`). `RecordIdFromParts` round-trips ids of any shape (`{ table, id }`).
 
 ## Live queries
 
@@ -112,6 +135,8 @@ live(User, "user").pipe(
 )
 // n: { action: "CREATE" | "UPDATE" | "DELETE", record: RecordId, value: User }
 ```
+
+`liveDiff(table)` streams JSON Patch sets describing each change instead of the full record.
 
 SurrealDB only emits notifications for a table that already exists when the subscription starts — define or seed the table first. The HTTP and embedded engines report no live support and fail with `UnsupportedEngineError`.
 
