@@ -3,7 +3,7 @@ import { RecordId, Table } from "surrealdb"
 import type { Patch } from "surrealdb"
 import type { QueryError } from "./error.js"
 import { query } from "./query.js"
-import type { Surreal } from "./surreal.js"
+import type { Queryable } from "./queryable.js"
 
 /**
  * Thin, typed wrappers over SurrealDB's record operations, built on {@link query} with bound
@@ -15,7 +15,7 @@ import type { Surreal } from "./surreal.js"
 /** A record-operation target: a table name, a `Table`, or a `RecordId`. */
 export type Target = string | RecordId | Table
 
-type Decoded<A> = Effect.Effect<A, QueryError | ParseResult.ParseError, Surreal>
+type Decoded<A> = Effect.Effect<A, QueryError | ParseResult.ParseError, Queryable>
 
 const toTarget = (target: Target): RecordId | Table =>
   typeof target === "string" ? new Table(target) : target

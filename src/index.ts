@@ -1,4 +1,5 @@
 export * from "./error.js"
+export * from "./queryable.js"
 export * from "./surreal.js"
 export * from "./query.js"
 export * from "./live-query.js"

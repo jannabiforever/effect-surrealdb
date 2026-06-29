@@ -1,6 +1,6 @@
 import { Effect, ParseResult, Schema } from "effect"
 import { QueryError } from "./error.js"
-import { Surreal } from "./surreal.js"
+import { Queryable } from "./queryable.js"
 
 /**
  * Run SurrealQL and return the raw, undecoded per-statement results.
@@ -11,10 +11,10 @@ import { Surreal } from "./surreal.js"
 export const run = (
   surql: string,
   vars?: Record<string, unknown>
-): Effect.Effect<ReadonlyArray<unknown>, QueryError, Surreal> =>
-  Effect.flatMap(Surreal, ({ client }) =>
+): Effect.Effect<ReadonlyArray<unknown>, QueryError, Queryable> =>
+  Effect.flatMap(Queryable, (q) =>
     Effect.tryPromise({
-      try: () => client.query(surql, vars),
+      try: () => q.query(surql, vars),
       catch: (cause) => new QueryError({ query: surql, cause })
     })
   )
@@ -30,7 +30,7 @@ export const query = <A, I>(
   schema: Schema.Schema<A, I>,
   surql: string,
   vars?: Record<string, unknown>
-): Effect.Effect<A, QueryError | ParseResult.ParseError, Surreal> =>
+): Effect.Effect<A, QueryError | ParseResult.ParseError, Queryable> =>
   Effect.flatMap(
     run(surql, vars),
     (results): Effect.Effect<A, QueryError | ParseResult.ParseError> =>
@@ -52,10 +52,10 @@ export const runFunction = <A, I>(
   schema: Schema.Schema<A, I>,
   name: string,
   args?: ReadonlyArray<unknown>
-): Effect.Effect<A, QueryError | ParseResult.ParseError, Surreal> =>
-  Effect.flatMap(Surreal, ({ client }) =>
+): Effect.Effect<A, QueryError | ParseResult.ParseError, Queryable> =>
+  Effect.flatMap(Queryable, (q) =>
     Effect.tryPromise({
-      try: () => client.run(name, args === undefined ? undefined : [...args]),
+      try: () => q.run(name, args === undefined ? undefined : [...args]),
       catch: (cause) => new QueryError({ query: name, cause })
     }).pipe(Effect.flatMap(Schema.decodeUnknown(schema)))
   )

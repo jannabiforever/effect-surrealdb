@@ -1,4 +1,4 @@
-import { Config, Context, Effect, Layer, Redacted } from "effect"
+import { Config, Context, Effect, Exit, Layer, Redacted } from "effect"
 import type { ConfigError, Scope } from "effect"
 import { Surreal as SurrealClient } from "surrealdb"
 import type {
@@ -14,6 +14,7 @@ import type {
 } from "surrealdb"
 import { AuthError, ConnectionError, QueryError } from "./error.js"
 import { engineFromEndpoint, type Engine } from "./internal/engine.js"
+import { Queryable } from "./queryable.js"
 
 /** The live connection held by the {@link Surreal} service. */
 export interface SurrealConnection {
@@ -78,15 +79,21 @@ export const make = (
     ({ client }) => Effect.tryPromise(() => client.close()).pipe(Effect.ignore)
   )
 
-/** A `Layer` providing the {@link Surreal} service from static options. */
-export const layer = (options: SurrealOptions): Layer.Layer<Surreal, ConnectionError> =>
-  Layer.scoped(Surreal, make(options))
+/** Derives the {@link Queryable} service from the live connection. */
+const queryableLayer = Layer.effect(
+  Queryable,
+  Effect.map(Surreal, ({ client }) => client)
+)
 
-/** A `Layer` providing the {@link Surreal} service from a resolved `Config`. */
+/** A `Layer` providing the {@link Surreal} and {@link Queryable} services from static options. */
+export const layer = (options: SurrealOptions): Layer.Layer<Surreal | Queryable, ConnectionError> =>
+  Layer.provideMerge(queryableLayer, Layer.scoped(Surreal, make(options)))
+
+/** A `Layer` providing the {@link Surreal} and {@link Queryable} services from a resolved `Config`. */
 export const layerConfig = (
   config: Config.Config<SurrealOptions>
-): Layer.Layer<Surreal, ConnectionError | ConfigError.ConfigError> =>
-  Layer.scoped(Surreal, Effect.flatMap(config, make))
+): Layer.Layer<Surreal | Queryable, ConnectionError | ConfigError.ConfigError> =>
+  Layer.provideMerge(queryableLayer, Layer.scoped(Surreal, Effect.flatMap(config, make)))
 
 /**
  * A `Config` for the common root-auth setup, read from the environment:
@@ -204,4 +211,37 @@ export const importDb = (
       try: () => client.import(input),
       catch: (cause) => new QueryError({ query: "IMPORT", cause })
     })
+  )
+
+/**
+ * Run `effect` inside a SurrealDB transaction: it commits when `effect` succeeds and cancels
+ * (rolls back) when it fails or is interrupted.
+ *
+ * The transaction handle is supplied as {@link Queryable}, so `query` / `run` / `Crud` /
+ * `Repository` used within `effect` execute against the transaction automatically.
+ */
+export const transaction = <A, E, R>(
+  effect: Effect.Effect<A, E, R>
+): Effect.Effect<A, E | QueryError, Surreal | Exclude<R, Queryable>> =>
+  Effect.flatMap(Surreal, ({ client }) =>
+    Effect.acquireUseRelease(
+      Effect.tryPromise({
+        try: () => client.beginTransaction(),
+        catch: (cause) => new QueryError({ query: "BEGIN TRANSACTION", cause })
+      }),
+      (txn) =>
+        effect.pipe(
+          Effect.provideService(Queryable, txn),
+          Effect.zipLeft(
+            Effect.tryPromise({
+              try: () => txn.commit(),
+              catch: (cause) => new QueryError({ query: "COMMIT TRANSACTION", cause })
+            })
+          )
+        ),
+      (txn, exit) =>
+        Exit.isFailure(exit)
+          ? Effect.tryPromise(() => txn.cancel()).pipe(Effect.ignore)
+          : Effect.void
+    )
   )

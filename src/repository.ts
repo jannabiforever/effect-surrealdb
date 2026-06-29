@@ -2,7 +2,7 @@ import { Effect, Option, ParseResult, Schema } from "effect"
 import { RecordId, Table } from "surrealdb"
 import { QueryError } from "./error.js"
 import { query, run } from "./query.js"
-import type { Surreal } from "./surreal.js"
+import type { Queryable } from "./queryable.js"
 
 /**
  * Model-driven, bidirectional repository for a single table, built on top of {@link query}.
@@ -12,20 +12,24 @@ import type { Surreal } from "./surreal.js"
  */
 export interface Repository<A> {
   /** Select every record in the table. */
-  readonly all: () => Effect.Effect<ReadonlyArray<A>, QueryError | ParseResult.ParseError, Surreal>
+  readonly all: () => Effect.Effect<
+    ReadonlyArray<A>,
+    QueryError | ParseResult.ParseError,
+    Queryable
+  >
   /** Select a single record by id, if it exists. */
   readonly find: (
     id: string | RecordId
-  ) => Effect.Effect<Option.Option<A>, QueryError | ParseResult.ParseError, Surreal>
+  ) => Effect.Effect<Option.Option<A>, QueryError | ParseResult.ParseError, Queryable>
   /** Create a record at `data.id` with the encoded content. */
-  readonly create: (data: A) => Effect.Effect<A, QueryError | ParseResult.ParseError, Surreal>
+  readonly create: (data: A) => Effect.Effect<A, QueryError | ParseResult.ParseError, Queryable>
   /** Merge a partial patch into the record at `id`. */
   readonly update: (
     id: string | RecordId,
     patch: Partial<A>
-  ) => Effect.Effect<A, QueryError | ParseResult.ParseError, Surreal>
+  ) => Effect.Effect<A, QueryError | ParseResult.ParseError, Queryable>
   /** Delete the record at `id`. */
-  readonly remove: (id: string | RecordId) => Effect.Effect<void, QueryError, Surreal>
+  readonly remove: (id: string | RecordId) => Effect.Effect<void, QueryError, Queryable>
 }
 
 /**
@@ -48,7 +52,7 @@ export const make = <A extends { readonly id: RecordId }, I>(
   const one = (
     sql: string,
     vars: Record<string, unknown>
-  ): Effect.Effect<A, QueryError | ParseResult.ParseError, Surreal> =>
+  ): Effect.Effect<A, QueryError | ParseResult.ParseError, Queryable> =>
     Effect.flatMap(
       query(rows, sql, vars),
       (result): Effect.Effect<A, QueryError | ParseResult.ParseError> =>
