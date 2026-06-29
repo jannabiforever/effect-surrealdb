@@ -1,5 +1,6 @@
 import { ParseResult, Schema } from "effect"
 import { DateTime, Decimal, Duration, Geometry, RecordId, Uuid } from "surrealdb"
+import type { RecordIdValue } from "surrealdb"
 
 /**
  * Bidirectional `Schema` codecs bridging SurrealDB scalar types and plain TS values.
@@ -70,6 +71,26 @@ export const RecordIdFromString: Schema.Schema<RecordId, string> = Schema.transf
       }
       return ParseResult.succeed(`${r.table.name}:${id}`)
     }
+  }
+)
+
+/** A record id split into its table and id parts. */
+export interface RecordIdParts {
+  readonly table: string
+  readonly id: unknown
+}
+
+/**
+ * `RecordId` ↔ `{ table, id }`. Unlike {@link RecordIdFromString}, this round-trips ids of any
+ * shape (string, number, array, object) without string escaping.
+ */
+export const RecordIdFromParts: Schema.Schema<RecordId, RecordIdParts> = Schema.transformOrFail(
+  Schema.Struct({ table: Schema.String, id: Schema.Unknown }),
+  RecordIdFromSelf,
+  {
+    strict: true,
+    decode: (parts) => ParseResult.succeed(new RecordId(parts.table, parts.id as RecordIdValue)),
+    encode: (r) => ParseResult.succeed({ table: r.table.name, id: r.id })
   }
 )
 

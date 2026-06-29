@@ -43,3 +43,19 @@ export const query = <A, I>(
             })
           )
   )
+
+/**
+ * Call a built-in or user-defined SurrealDB function (e.g. `fn::greet`) and decode its result
+ * through `schema`.
+ */
+export const runFunction = <A, I>(
+  schema: Schema.Schema<A, I>,
+  name: string,
+  args?: ReadonlyArray<unknown>
+): Effect.Effect<A, QueryError | ParseResult.ParseError, Surreal> =>
+  Effect.flatMap(Surreal, ({ client }) =>
+    Effect.tryPromise({
+      try: () => client.run(name, args === undefined ? undefined : [...args]),
+      catch: (cause) => new QueryError({ query: name, cause })
+    }).pipe(Effect.flatMap(Schema.decodeUnknown(schema)))
+  )

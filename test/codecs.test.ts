@@ -9,6 +9,7 @@ import {
   DurationFromString,
   GeometryFromGeoJSON,
   GeometryFromSelf,
+  RecordIdFromParts,
   RecordIdFromString,
   UuidFromString
 } from "../src/codecs.js"
@@ -42,6 +43,26 @@ describe("RecordIdFromString", () => {
     expect(Either.isLeft(decodeEither(RecordIdFromString)("nocolon"))).toBe(true)
     expect(Either.isLeft(decodeEither(RecordIdFromString)(":missing-table"))).toBe(true)
     expect(Either.isLeft(decodeEither(RecordIdFromString)("missing-id:"))).toBe(true)
+  })
+})
+
+describe("RecordIdFromParts", () => {
+  it("round-trips a string id", () => {
+    const r = decode(RecordIdFromParts)({ table: "user", id: "alice" })
+    expect(r).toBeInstanceOf(RecordId)
+    expect(encode(RecordIdFromParts)(r)).toEqual({ table: "user", id: "alice" })
+  })
+
+  it("round-trips a complex (array) id", () => {
+    const parts = { table: "reading", id: ["temp", 42] }
+    const r = decode(RecordIdFromParts)(parts)
+    expect(r.table.name).toBe("reading")
+    expect(encode(RecordIdFromParts)(r)).toEqual(parts)
+  })
+
+  it("round-trips an object id", () => {
+    const parts = { table: "cell", id: { x: 1, y: 2 } }
+    expect(encode(RecordIdFromParts)(decode(RecordIdFromParts)(parts))).toEqual(parts)
   })
 })
 

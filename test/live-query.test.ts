@@ -1,62 +1,24 @@
-import { execSync, spawn, type ChildProcess } from "node:child_process"
 import { Chunk, Effect, Fiber, Schema, Stream } from "effect"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { UnsupportedEngineError } from "../src/error.js"
-import { live } from "../src/live-query.js"
+import { live, liveDiff } from "../src/live-query.js"
 import { run } from "../src/query.js"
 import { layer } from "../src/surreal.js"
+import { hasSurreal, surrealServer } from "./helpers.js"
 
 const Person = Schema.Struct({ name: Schema.String })
 
-const hasSurreal = (() => {
-  try {
-    execSync("surreal version", { stdio: "ignore" })
-    return true
-  } catch {
-    return false
-  }
-})()
-
-// Live queries need a real server; spin up a throwaway in-memory `surreal` instance over HTTP+WS.
+// Live queries need a real server; spin up a throwaway in-memory `surreal` instance.
 describe.skipIf(!hasSurreal)("live", () => {
   const PORT = 18234
-  let proc: ChildProcess | undefined
+  const server = surrealServer(PORT)
 
-  const wsLayer = layer({
-    url: `ws://127.0.0.1:${PORT}`,
-    namespace: "t",
-    database: "t",
-    auth: { username: "root", password: "root" }
-  })
+  const conn = (url: string) =>
+    layer({ url, namespace: "t", database: "t", auth: { username: "root", password: "root" } })
+  const wsLayer = conn(`ws://127.0.0.1:${PORT}`)
+  const httpLayer = conn(`http://127.0.0.1:${PORT}`)
 
-  const httpLayer = layer({
-    url: `http://127.0.0.1:${PORT}`,
-    namespace: "t",
-    database: "t",
-    auth: { username: "root", password: "root" }
-  })
-
-  beforeAll(async () => {
-    proc = spawn(
-      "surreal",
-      ["start", "--user", "root", "--pass", "root", "--bind", `127.0.0.1:${PORT}`, "memory"],
-      { stdio: "ignore" }
-    )
-    for (let i = 0; i < 100; i++) {
-      try {
-        const res = await fetch(`http://127.0.0.1:${PORT}/health`)
-        if (res.ok) return
-      } catch {
-        // server not up yet
-      }
-      await new Promise((resolve) => setTimeout(resolve, 100))
-    }
-    throw new Error("surreal server did not become ready")
-  }, 30_000)
-
-  afterAll(() => {
-    proc?.kill("SIGKILL")
-  })
+  beforeAll(server.start, 30_000)
+  afterAll(server.stop)
 
   it("streams CREATE/UPDATE/DELETE notifications and kills on completion", async () => {
     const program = Effect.gen(function* () {
@@ -64,7 +26,7 @@ describe.skipIf(!hasSurreal)("live", () => {
       const fiber = yield* Stream.runCollect(live(Person, "person").pipe(Stream.take(3))).pipe(
         Effect.fork
       )
-      yield* Effect.sleep("250 millis") // let the subscription register
+      yield* Effect.sleep("250 millis")
       yield* run("CREATE person:dan SET name = 'Dan'")
       yield* run("UPDATE person:dan SET name = 'Daniel'")
       yield* run("DELETE person:dan")
@@ -79,10 +41,28 @@ describe.skipIf(!hasSurreal)("live", () => {
     expect(notifications.every((n) => n.record.table.name === "person")).toBe(true)
   }, 15_000)
 
+  it("streams JSON Patch diffs in diff mode", async () => {
+    const program = Effect.gen(function* () {
+      yield* run("CREATE widget:seed SET name = 'Seed'")
+      const fiber = yield* Stream.runCollect(liveDiff("widget").pipe(Stream.take(1))).pipe(
+        Effect.fork
+      )
+      yield* Effect.sleep("250 millis")
+      yield* run("CREATE widget:one SET name = 'One'")
+      const collected = yield* Fiber.join(fiber)
+      return Chunk.toReadonlyArray(collected)
+    })
+
+    const [notification] = await Effect.runPromise(program.pipe(Effect.provide(wsLayer)))
+    expect(notification?.action).toBe("CREATE")
+    expect(Array.isArray(notification?.patches)).toBe(true)
+    expect(notification?.patches[0]).toMatchObject({ op: "replace" })
+  }, 15_000)
+
   it("fails with UnsupportedEngineError over the HTTP engine", async () => {
     const error = await Effect.runPromise(
       Stream.runCollect(live(Person, "person")).pipe(Effect.flip, Effect.provide(httpLayer))
     )
-    expect(error).toBeInstanceOf(UnsupportedEngineError)
+    expect(error._tag).toBe("UnsupportedEngineError")
   })
 })

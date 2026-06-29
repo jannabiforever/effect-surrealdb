@@ -4,4 +4,5 @@ export * from "./query.js"
 export * from "./live-query.js"
 
 export * as Codecs from "./codecs.js"
+export * as Crud from "./crud.js"
 export * as Repository from "./repository.js"

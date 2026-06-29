@@ -4,7 +4,7 @@ import { RecordId } from "surrealdb"
 import { describe, expect, it } from "vitest"
 import { RecordIdFromSelf } from "../src/codecs.js"
 import { QueryError } from "../src/error.js"
-import { query, run } from "../src/query.js"
+import { query, run, runFunction } from "../src/query.js"
 import { layer } from "../src/surreal.js"
 
 const memLayer = layer({
@@ -68,5 +68,17 @@ describe("query", () => {
     )
     expect(error).toBeInstanceOf(QueryError)
     expect((error as QueryError).cause).toMatch(/exactly one statement/)
+  })
+})
+
+describe("runFunction", () => {
+  it("calls a user-defined function and decodes the result", async () => {
+    const program = Effect.gen(function* () {
+      yield* run("DEFINE FUNCTION fn::greet($n: string) { RETURN 'hi ' + $n; }")
+      return yield* runFunction(Schema.String, "fn::greet", ["bob"])
+    })
+
+    const result = await Effect.runPromise(program.pipe(Effect.provide(memLayer)))
+    expect(result).toBe("hi bob")
   })
 })

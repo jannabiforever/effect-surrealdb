@@ -1,8 +1,18 @@
 import { Config, Context, Effect, Layer, Redacted } from "effect"
 import type { ConfigError, Scope } from "effect"
 import { Surreal as SurrealClient } from "surrealdb"
-import type { AnyAuth, ConnectOptions, Engines, NamespaceDatabase, Tokens } from "surrealdb"
-import { AuthError, ConnectionError } from "./error.js"
+import type {
+  AccessRecordAuth,
+  AnyAuth,
+  ConnectOptions,
+  Engines,
+  NamespaceDatabase,
+  SqlExportOptions,
+  Token,
+  Tokens,
+  VersionInfo
+} from "surrealdb"
+import { AuthError, ConnectionError, QueryError } from "./error.js"
 import { engineFromEndpoint, type Engine } from "./internal/engine.js"
 
 /** The live connection held by the {@link Surreal} service. */
@@ -115,5 +125,83 @@ export const signin = (auth: AnyAuth): Effect.Effect<Tokens, AuthError, Surreal>
     Effect.tryPromise({
       try: () => client.signin(auth),
       catch: (cause) => new AuthError({ cause })
+    })
+  )
+
+/** Sign up against a record access method, returning the issued tokens. */
+export const signup = (auth: AccessRecordAuth): Effect.Effect<Tokens, AuthError, Surreal> =>
+  Effect.flatMap(Surreal, ({ client }) =>
+    Effect.tryPromise({
+      try: () => client.signup(auth),
+      catch: (cause) => new AuthError({ cause })
+    })
+  )
+
+/** Authenticate the current session with an existing token. */
+export const authenticate = (token: Token | Tokens): Effect.Effect<Tokens, AuthError, Surreal> =>
+  Effect.flatMap(Surreal, ({ client }) =>
+    Effect.tryPromise({
+      try: () => client.authenticate(token),
+      catch: (cause) => new AuthError({ cause })
+    })
+  )
+
+/** Invalidate the current session's authentication. */
+export const invalidate: Effect.Effect<void, AuthError, Surreal> = Effect.flatMap(
+  Surreal,
+  ({ client }) =>
+    Effect.tryPromise({
+      try: () => client.invalidate(),
+      catch: (cause) => new AuthError({ cause })
+    })
+)
+
+/** Define a session parameter usable as `$name` in subsequent queries (SurrealQL `LET`). */
+export const setParam = (name: string, value: unknown): Effect.Effect<void, QueryError, Surreal> =>
+  Effect.flatMap(Surreal, ({ client }) =>
+    Effect.tryPromise({
+      try: () => client.set(name, value),
+      catch: (cause) => new QueryError({ query: `LET $${name}`, cause })
+    })
+  )
+
+/** Remove a previously defined session parameter. */
+export const unsetParam = (name: string): Effect.Effect<void, QueryError, Surreal> =>
+  Effect.flatMap(Surreal, ({ client }) =>
+    Effect.tryPromise({
+      try: () => client.unset(name),
+      catch: (cause) => new QueryError({ query: `UNSET $${name}`, cause })
+    })
+  )
+
+/** The version of the connected SurrealDB instance, e.g. `"surrealdb-3.0.2"`. */
+export const version: Effect.Effect<string, ConnectionError, Surreal> = Effect.flatMap(
+  Surreal,
+  ({ client }) =>
+    Effect.tryPromise({
+      try: () => client.version() as Promise<VersionInfo>,
+      catch: (cause) => new ConnectionError({ cause })
+    }).pipe(Effect.map((info) => info.version))
+)
+
+/** Export the database as a SurrealQL string. */
+export const exportDb = (
+  options?: Partial<SqlExportOptions>
+): Effect.Effect<string, QueryError, Surreal> =>
+  Effect.flatMap(Surreal, ({ client }) =>
+    Effect.tryPromise({
+      try: () => (options === undefined ? client.export() : client.export(options)),
+      catch: (cause) => new QueryError({ query: "EXPORT", cause })
+    })
+  )
+
+/** Import SurrealQL into the database. */
+export const importDb = (
+  input: string | Blob | ReadableStream
+): Effect.Effect<void, QueryError, Surreal> =>
+  Effect.flatMap(Surreal, ({ client }) =>
+    Effect.tryPromise({
+      try: () => client.import(input),
+      catch: (cause) => new QueryError({ query: "IMPORT", cause })
     })
   )
