@@ -19,22 +19,26 @@ Coverage boundary for `effect-surrealdb` against **effect@v3** and **surrealdb@v
 - **Auth & session** — `signin` / `signup` / `authenticate` / `invalidate` / `use` /
   `setParam` (LET) / `unsetParam`.
 - **Query primitive** — `query(schema, surql, vars)` → `Effect`, decoded through `Schema`; plus
-  `run` (raw, multi-statement) and `runFunction`.
+  `run` (raw, multi-statement), `runFunction`, and `queryStream` (incremental rows → `Stream`).
 - **CRUD wrappers** (`Crud.*`) — `select` / `create` / `insert` / `update` / `merge` / `patch` /
-  `upsert` / `remove` / `relate`, built on `query` with bound parameters.
+  `upsert` / `remove` / `relate` / `selectRange` / `removeRange`, built on `query` with bound
+  parameters.
 - **Repository** — model-`Schema`-driven, bidirectional CRUD built on the query primitive.
+- **Transactions** — `transaction(effect)`: scope-managed commit/cancel; `query` / `Crud` /
+  `Repository` compose inside via the `Queryable` service.
+- **Sessions** — `withSession(effect)`: forked session with isolated namespace/database/auth, via
+  the `Session` service.
 - **Live** — full value (`live`) and diff mode (`liveDiff`) → `Stream`, subscription killed on
   scope close.
 - **Admin** — `version` / `exportDb` / `importDb`.
 - **Scalar codecs** — `RecordId` (`FromSelf` / `FromString` / `FromParts`) / `Duration` / `Decimal` /
-  `Uuid` / `DateTime` / `Geometry`.
+  `Uuid` / `DateTime` / `Geometry` / `Table` / `RecordIdRange`.
 - **Error model** — `ConnectionError` / `AuthError` / `QueryError` / `UnsupportedEngineError`
   (`Data.TaggedError`); decode failures surface as `ParseResult.ParseError`.
 
 ## Not yet covered (post-1.0)
 
-- Transactions (`beginTransaction`) and session forking (`newSession` / `forkSession`).
-- Unmanaged live subscriptions (`subscribeLive` / `liveOf`) and live over record-id ranges.
+- Unmanaged live subscriptions (`subscribeLive` / `liveOf`).
 - `INFO FOR …` helpers and SurrealML model export.
 
 ## Design notes

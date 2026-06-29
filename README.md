@@ -80,6 +80,8 @@ run("CREATE user SET name = 'Alice'; CREATE user SET name = 'Bob'")
 // raw per-statement results — the escape hatch for multi-statement scripts
 
 runFunction(Schema.String, "fn::greet", ["Alice"]) // call a DB function, decode the result
+
+queryStream(Schema.Struct({ name: Schema.String }), "SELECT name FROM user") // Stream of rows
 ```
 
 ## Record operations
@@ -101,6 +103,11 @@ Crud.patch(Rows, new RecordId("user", "alice"), [{ op: "replace", path: "/name",
 Crud.upsert(Rows, new RecordId("user", "alice"), { name: "Alice" })
 Crud.remove(Rows, new RecordId("user", "alice"))
 Crud.relate(Rows, new RecordId("user", "a"), "knows", new RecordId("user", "b"), { since: 2026 })
+
+import { BoundIncluded, RecordIdRange } from "surrealdb"
+const range = new RecordIdRange("user", new BoundIncluded("a"), new BoundIncluded("m"))
+Crud.selectRange(Rows, range) // SELECT over user:a..=m
+Crud.removeRange(Rows, range)
 ```
 
 ## Codecs
@@ -119,7 +126,7 @@ const User = Schema.Struct({
 })
 ```
 
-Available: `RecordId`, `Duration`, `Decimal`, `Uuid`, `DateTime`, `Geometry` — each with a `*FromSelf` guard plus transforms (`*FromString`, `RecordIdFromParts`, `DatetimeFromDate`, `GeometryFromGeoJSON`). `RecordIdFromParts` round-trips ids of any shape (`{ table, id }`).
+Available: `RecordId`, `Duration`, `Decimal`, `Uuid`, `DateTime`, `Geometry`, `Table`, `RecordIdRange` — each with a `*FromSelf` guard plus transforms where they apply (`*FromString`, `RecordIdFromParts`, `DatetimeFromDate`, `GeometryFromGeoJSON`). `RecordIdFromParts` round-trips ids of any shape (`{ table, id }`).
 
 ## Live queries
 
@@ -165,6 +172,39 @@ const program = Effect.gen(function* () {
   yield* users.remove("alice")
   return { alice, everyone }
 })
+```
+
+## Transactions
+
+`transaction(effect)` commits when `effect` succeeds and rolls back when it fails or is interrupted. `query`, `run`, `Crud`, and `Repository` used inside run against the transaction automatically.
+
+```ts
+import { Effect } from "effect"
+import { run, transaction } from "effect-surrealdb"
+
+transaction(
+  Effect.gen(function* () {
+    yield* run("UPDATE account:a SET bal -= 50")
+    yield* run("UPDATE account:b SET bal += 50")
+  })
+) // both apply, or neither
+```
+
+## Sessions
+
+`withSession(effect)` runs `effect` against a freshly forked session with its own namespace, database, authentication, and parameters — isolated from the primary connection but sharing it.
+
+```ts
+import { Effect } from "effect"
+import { run, signin, use, withSession } from "effect-surrealdb"
+
+withSession(
+  Effect.gen(function* () {
+    yield* signin({ username: "tenant", password: "…" }) // scoped to this session
+    yield* use({ namespace: "tenant", database: "main" })
+    return yield* run("SELECT * FROM document")
+  })
+)
 ```
 
 ## Errors
