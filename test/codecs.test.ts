@@ -1,5 +1,16 @@
 import { Either, Schema } from "effect"
-import { DateTime, Decimal, Duration, Geometry, GeometryPoint, RecordId, Uuid } from "surrealdb"
+import {
+  BoundIncluded,
+  DateTime,
+  Decimal,
+  Duration,
+  Geometry,
+  GeometryPoint,
+  RecordId,
+  RecordIdRange,
+  Table,
+  Uuid
+} from "surrealdb"
 import { describe, expect, it } from "vitest"
 import {
   DatetimeFromDate,
@@ -11,6 +22,9 @@ import {
   GeometryFromSelf,
   RecordIdFromParts,
   RecordIdFromString,
+  RecordIdRangeFromSelf,
+  TableFromSelf,
+  TableFromString,
   UuidFromString
 } from "../src/codecs.js"
 
@@ -169,6 +183,20 @@ describe("GeometryFromGeoJSON", () => {
     expect(
       Either.isLeft(decodeEither(GeometryFromGeoJSON)({ type: "Nope", coordinates: [] }))
     ).toBe(true)
+  })
+})
+
+describe("Table & RecordIdRange codecs", () => {
+  it("TableFromString round-trips a table name", () => {
+    const t = decode(TableFromString)("user")
+    expect(t).toBeInstanceOf(Table)
+    expect(encode(TableFromString)(t)).toBe("user")
+  })
+
+  it("FromSelf guards accept Table and RecordIdRange instances", () => {
+    expect(decode(TableFromSelf)(new Table("user"))).toBeInstanceOf(Table)
+    const range = new RecordIdRange("reading", new BoundIncluded(1), new BoundIncluded(5))
+    expect(decode(RecordIdRangeFromSelf)(range)).toBeInstanceOf(RecordIdRange)
   })
 })
 

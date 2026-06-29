@@ -1,5 +1,14 @@
 import { ParseResult, Schema } from "effect"
-import { DateTime, Decimal, Duration, Geometry, RecordId, Uuid } from "surrealdb"
+import {
+  DateTime,
+  Decimal,
+  Duration,
+  Geometry,
+  RecordId,
+  RecordIdRange,
+  Table,
+  Uuid
+} from "surrealdb"
 import type { RecordIdValue } from "surrealdb"
 
 /**
@@ -32,6 +41,12 @@ export const DatetimeFromSelf: Schema.Schema<DateTime> = Schema.instanceOf(DateT
 
 /** A `Geometry` instance (any geometry kind), unchanged. */
 export const GeometryFromSelf: Schema.Schema<Geometry> = Schema.instanceOf(Geometry)
+
+/** A `Table` instance, unchanged. */
+export const TableFromSelf: Schema.Schema<Table> = Schema.instanceOf(Table)
+
+/** A `RecordIdRange` instance (e.g. `reading:1..=5`), unchanged. */
+export const RecordIdRangeFromSelf: Schema.Schema<RecordIdRange> = Schema.instanceOf(RecordIdRange)
 
 // -------------------------------------------------------------------------------------------------
 // FromString — string transforms
@@ -155,6 +170,17 @@ export const UuidFromString: Schema.Schema<Uuid, string> = Schema.transformOrFai
       }
     },
     encode: (u) => ParseResult.succeed(u.toString())
+  }
+)
+
+/** `Table` ↔ its name string. */
+export const TableFromString: Schema.Schema<Table, string> = Schema.transformOrFail(
+  Schema.String,
+  TableFromSelf,
+  {
+    strict: true,
+    decode: (s) => ParseResult.succeed(new Table(s)),
+    encode: (t) => ParseResult.succeed(t.name)
   }
 )
 

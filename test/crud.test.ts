@@ -1,6 +1,6 @@
 import { createNodeEngines } from "@surrealdb/node"
 import { Effect, Schema } from "effect"
-import { RecordId, Table } from "surrealdb"
+import { BoundIncluded, RecordId, RecordIdRange, Table } from "surrealdb"
 import { describe, expect, it } from "vitest"
 import { RecordIdFromSelf } from "../src/codecs.js"
 import * as Crud from "../src/crud.js"
@@ -82,6 +82,23 @@ describe("crud", () => {
 
     const patched = await run(provide(program))
     expect(patched?.name).toBe("Daniel")
+  })
+
+  it("selects and removes over a record-id range", async () => {
+    const Vals = Schema.Array(Schema.Struct({ v: Schema.Number }))
+    const program = Effect.gen(function* () {
+      for (let i = 1; i <= 5; i++) {
+        yield* Crud.create(Vals, new RecordId("reading", i), { v: i * 10 })
+      }
+      const range = new RecordIdRange("reading", new BoundIncluded(2), new BoundIncluded(4))
+      const selected = yield* Crud.selectRange(Vals, range)
+      const removed = yield* Crud.removeRange(Vals, range)
+      return { selected, removed }
+    })
+
+    const { selected, removed } = await run(provide(program))
+    expect(selected.map((r) => r.v).sort((a, b) => a - b)).toEqual([20, 30, 40])
+    expect(removed).toHaveLength(3)
   })
 
   it("relate creates a graph edge", async () => {

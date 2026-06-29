@@ -1,6 +1,6 @@
 import type { Effect, ParseResult, Schema } from "effect"
 import { RecordId, Table } from "surrealdb"
-import type { Patch } from "surrealdb"
+import type { Patch, RecordIdRange } from "surrealdb"
 import type { QueryError } from "./error.js"
 import { query } from "./query.js"
 import type { Queryable } from "./queryable.js"
@@ -79,6 +79,17 @@ export const upsert = <A, I>(
 /** `DELETE target RETURN BEFORE` — deletes and decodes the removed records. */
 export const remove = <A, I>(schema: Schema.Schema<A, I>, target: Target): Decoded<A> =>
   query(schema, "DELETE $target RETURN BEFORE", { target: toTarget(target) })
+
+// Record-id ranges only filter via the literal `table:a..=b` syntax (not as bound params), so the
+// SDK's escaped `toString()` is interpolated rather than bound.
+
+/** `SELECT * FROM <range>` over a record-id range (e.g. `reading:1..=5`). */
+export const selectRange = <A, I>(schema: Schema.Schema<A, I>, range: RecordIdRange): Decoded<A> =>
+  query(schema, `SELECT * FROM ${range.toString()}`)
+
+/** `DELETE <range> RETURN BEFORE` over a record-id range. */
+export const removeRange = <A, I>(schema: Schema.Schema<A, I>, range: RecordIdRange): Decoded<A> =>
+  query(schema, `DELETE ${range.toString()} RETURN BEFORE`)
 
 /** `RELATE from->edge->to [CONTENT data]` — creates a graph edge. */
 export const relate = <A, I>(
