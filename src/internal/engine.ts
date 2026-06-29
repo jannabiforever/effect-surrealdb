@@ -1,14 +1,11 @@
 /**
- * Engine classification by endpoint scheme, used to gate engine-specific features (live queries).
+ * Engine classification by endpoint scheme. Informational only — the authoritative live-query
+ * capability check is `client.isFeatureSupported(Features.LiveQueries)` at subscribe time.
  *
- * The node-vs-wasm choice for embedded endpoints is the caller's, made by injecting the matching
- * engine map — it can't be inferred from the scheme (both register `mem://`), so both collapse to
- * `"embedded"`.
+ * node vs wasm can't be told apart from the scheme (both register `mem://`), so every embedded
+ * endpoint collapses to `"embedded"`.
  */
 export type Engine = "websocket" | "http" | "embedded"
-
-/** Live queries are available on every engine except plain HTTP. */
-export const supportsLive = (engine: Engine): boolean => engine !== "http"
 
 /** Classify the engine from a connection endpoint's scheme. */
 export const engineFromEndpoint = (endpoint: string): Engine => {
