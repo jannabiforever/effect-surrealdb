@@ -1,9 +1,14 @@
 import { Either, Schema } from "effect"
-import { Decimal, Duration, RecordId, Uuid } from "surrealdb"
+import { DateTime, Decimal, Duration, Geometry, GeometryPoint, RecordId, Uuid } from "surrealdb"
 import { describe, expect, it } from "vitest"
 import {
+  DatetimeFromDate,
+  DatetimeFromSelf,
+  DatetimeFromString,
   DecimalFromString,
   DurationFromString,
+  GeometryFromGeoJSON,
+  GeometryFromSelf,
   RecordIdFromString,
   UuidFromString
 } from "../src/codecs.js"
@@ -11,6 +16,8 @@ import {
 const decode = <A, I>(schema: Schema.Schema<A, I>) => Schema.decodeSync(schema)
 const encode = <A, I>(schema: Schema.Schema<A, I>) => Schema.encodeSync(schema)
 const decodeEither = <A, I>(schema: Schema.Schema<A, I>) => Schema.decodeEither(schema)
+const decodeUnknownEither = <A, I>(schema: Schema.Schema<A, I>) =>
+  Schema.decodeUnknownEither(schema)
 
 describe("RecordIdFromString", () => {
   it("decodes table:id into a RecordId", () => {
@@ -83,5 +90,76 @@ describe("UuidFromString", () => {
 
   it("rejects an invalid uuid", () => {
     expect(Either.isLeft(decodeEither(UuidFromString)("nope"))).toBe(true)
+  })
+})
+
+describe("DatetimeFromString", () => {
+  const iso = "2026-01-02T03:04:05.000Z"
+
+  it("round-trips an ISO datetime", () => {
+    const d = decode(DatetimeFromString)(iso)
+    expect(d).toBeInstanceOf(DateTime)
+    expect(encode(DatetimeFromString)(d)).toBe(iso)
+  })
+
+  it("rejects an invalid datetime", () => {
+    expect(Either.isLeft(decodeEither(DatetimeFromString)("not-a-date"))).toBe(true)
+  })
+})
+
+describe("DatetimeFromDate", () => {
+  it("round-trips a native Date", () => {
+    const date = new Date("2026-01-02T03:04:05.000Z")
+    const d = decode(DatetimeFromDate)(date)
+    expect(d).toBeInstanceOf(DateTime)
+    expect(encode(DatetimeFromDate)(d).toISOString()).toBe(date.toISOString())
+  })
+})
+
+describe("GeometryFromGeoJSON", () => {
+  const point = { type: "Point", coordinates: [1, 2] } as const
+
+  it("decodes a GeoJSON point into a Geometry", () => {
+    const geo = decode(GeometryFromGeoJSON)(point)
+    expect(geo).toBeInstanceOf(Geometry)
+    expect(geo).toBeInstanceOf(GeometryPoint)
+  })
+
+  it("round-trips through GeoJSON", () => {
+    expect(encode(GeometryFromGeoJSON)(decode(GeometryFromGeoJSON)(point))).toEqual(point)
+  })
+
+  it("decodes a polygon", () => {
+    const polygon = {
+      type: "Polygon",
+      coordinates: [
+        [
+          [0, 0],
+          [1, 0],
+          [1, 1],
+          [0, 0]
+        ]
+      ]
+    }
+    expect(encode(GeometryFromGeoJSON)(decode(GeometryFromGeoJSON)(polygon))).toEqual(polygon)
+  })
+
+  it("rejects an unknown geometry type", () => {
+    expect(
+      Either.isLeft(decodeEither(GeometryFromGeoJSON)({ type: "Nope", coordinates: [] }))
+    ).toBe(true)
+  })
+})
+
+describe("FromSelf guards", () => {
+  it("DatetimeFromSelf accepts a DateTime instance", () => {
+    const d = new DateTime("2026-01-02T03:04:05.000Z")
+    expect(decode(DatetimeFromSelf)(d)).toBe(d)
+  })
+
+  it("GeometryFromSelf accepts any geometry subtype and rejects non-geometry", () => {
+    const p = new GeometryPoint([1, 2])
+    expect(decode(GeometryFromSelf)(p)).toBe(p)
+    expect(Either.isLeft(decodeUnknownEither(GeometryFromSelf)({ not: "a geometry" }))).toBe(true)
   })
 })

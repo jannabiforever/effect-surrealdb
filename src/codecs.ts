@@ -1,14 +1,13 @@
 import { ParseResult, Schema } from "effect"
-import { Decimal, Duration, RecordId, Uuid } from "surrealdb"
+import { DateTime, Decimal, Duration, Geometry, RecordId, Uuid } from "surrealdb"
 
 /**
  * Bidirectional `Schema` codecs bridging SurrealDB scalar types and plain TS values.
  *
- * Each scalar comes in two forms:
- * - `*FromSelf` — validates an existing SDK instance (use inside model schemas that already
- *   hold SDK values, e.g. decoded query results).
- * - `*FromString` — transforms to/from a string, for boundaries that speak plain text (config,
- *   JSON, URL params).
+ * Each scalar comes in a `*FromSelf` form that validates an existing SDK instance (use inside model
+ * schemas that already hold SDK values, e.g. decoded query results), plus one or more transforms to
+ * a plain representation (`*FromString`, `DatetimeFromDate`, `GeometryFromGeoJSON`) for boundaries
+ * that speak plain text or JSON.
  */
 
 // -------------------------------------------------------------------------------------------------
@@ -26,6 +25,12 @@ export const DecimalFromSelf: Schema.Schema<Decimal> = Schema.instanceOf(Decimal
 
 /** A `Uuid` instance, unchanged. */
 export const UuidFromSelf: Schema.Schema<Uuid> = Schema.instanceOf(Uuid)
+
+/** A `DateTime` instance, unchanged. */
+export const DatetimeFromSelf: Schema.Schema<DateTime> = Schema.instanceOf(DateTime)
+
+/** A `Geometry` instance (any geometry kind), unchanged. */
+export const GeometryFromSelf: Schema.Schema<Geometry> = Schema.instanceOf(Geometry)
 
 // -------------------------------------------------------------------------------------------------
 // FromString — string transforms
@@ -129,5 +134,92 @@ export const UuidFromString: Schema.Schema<Uuid, string> = Schema.transformOrFai
       }
     },
     encode: (u) => ParseResult.succeed(u.toString())
+  }
+)
+
+/** `DateTime` ↔ ISO 8601 string. */
+export const DatetimeFromString: Schema.Schema<DateTime, string> = Schema.transformOrFail(
+  Schema.String,
+  DatetimeFromSelf,
+  {
+    strict: true,
+    decode: (s, _, ast) => {
+      try {
+        return ParseResult.succeed(new DateTime(s))
+      } catch {
+        return ParseResult.fail(
+          new ParseResult.Type(
+            ast,
+            s,
+            `Expected an ISO datetime string, received ${JSON.stringify(s)}`
+          )
+        )
+      }
+    },
+    encode: (d) => ParseResult.succeed(d.toISOString())
+  }
+)
+
+/** `DateTime` ↔ native JS `Date` (nanosecond precision is lost on the `Date` side). */
+export const DatetimeFromDate: Schema.Schema<DateTime, Date> = Schema.transformOrFail(
+  Schema.instanceOf(Date),
+  DatetimeFromSelf,
+  {
+    strict: true,
+    decode: (date, _, ast) => {
+      try {
+        return ParseResult.succeed(new DateTime(date))
+      } catch {
+        return ParseResult.fail(new ParseResult.Type(ast, date, "Expected a valid Date"))
+      }
+    },
+    encode: (d) => ParseResult.succeed(d.toDate())
+  }
+)
+
+/** A GeoJSON geometry object — the plain encoded form of a {@link GeometryFromGeoJSON}. */
+export interface GeoJsonGeometry {
+  readonly type: string
+  readonly coordinates?: unknown
+  readonly geometries?: ReadonlyArray<GeoJsonGeometry>
+}
+
+const GEOJSON_TYPES = new Set([
+  "Point",
+  "LineString",
+  "Polygon",
+  "MultiPoint",
+  "MultiLineString",
+  "MultiPolygon",
+  "GeometryCollection"
+])
+
+const GeoJsonGeometrySchema: Schema.Schema<GeoJsonGeometry> = Schema.declare(
+  (input: unknown): input is GeoJsonGeometry =>
+    typeof input === "object" &&
+    input !== null &&
+    "type" in input &&
+    typeof (input as { type: unknown }).type === "string" &&
+    GEOJSON_TYPES.has((input as { type: string }).type)
+)
+
+/** `Geometry` (any kind) ↔ a GeoJSON geometry object, via the SDK's `fromJSON` / `toJSON`. */
+export const GeometryFromGeoJSON: Schema.Schema<Geometry, GeoJsonGeometry> = Schema.transformOrFail(
+  GeoJsonGeometrySchema,
+  GeometryFromSelf,
+  {
+    strict: true,
+    decode: (json, _, ast) => {
+      try {
+        return ParseResult.succeed(
+          Geometry.fromJSON(json as Parameters<typeof Geometry.fromJSON>[0])
+        )
+      } catch {
+        return ParseResult.fail(
+          new ParseResult.Type(ast, json, "Expected a valid GeoJSON geometry")
+        )
+      }
+    },
+    encode: (geometry) => ParseResult.succeed(geometry.toJSON() as GeoJsonGeometry)
   }
 )
