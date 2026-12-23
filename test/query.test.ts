@@ -1,10 +1,11 @@
 import { createNodeEngines } from "@surrealdb/node"
-import { Chunk, Effect, Schema, Stream } from "effect"
+import { Effect, Schema, Stream } from "effect"
 import { RecordId } from "surrealdb"
 import { describe, expect, it } from "vitest"
 import { RecordIdFromSelf } from "../src/codecs.js"
 import { QueryError } from "../src/error.js"
 import { query, queryStream, run, runFunction } from "../src/query.js"
+import { Queryable } from "../src/queryable.js"
 import { layer } from "../src/surreal.js"
 
 const memLayer = layer({
@@ -81,10 +82,59 @@ describe("queryStream", () => {
       return yield* Stream.runCollect(queryStream(Item, "SELECT n FROM item ORDER BY n"))
     })
 
-    const items = Chunk.toReadonlyArray(
-      await Effect.runPromise(program.pipe(Effect.provide(memLayer)))
-    )
+    const items = await Effect.runPromise(program.pipe(Effect.provide(memLayer)))
     expect(items.map((i) => i.n)).toEqual([1, 2, 3])
+  })
+
+  it("maps a rejected stream to QueryError", async () => {
+    const error = await Effect.runPromise(
+      Stream.runCollect(queryStream(Schema.Unknown, "SELECT * FROM")).pipe(
+        Effect.flip,
+        Effect.provide(memLayer)
+      )
+    )
+    expect(error).toBeInstanceOf(QueryError)
+    expect((error as QueryError).query).toBe("SELECT * FROM")
+  })
+
+  it("fails with SchemaError on the first row that does not decode", async () => {
+    const seen: Array<number> = []
+    const error = await Effect.runPromise(
+      queryStream(Schema.Number, "RETURN [1, 2, 'three', 4]").pipe(
+        Stream.runForEach((n) => Effect.sync(() => seen.push(n))),
+        Effect.flip,
+        Effect.provide(memLayer)
+      )
+    )
+    expect(Schema.isSchemaError(error)).toBe(true)
+    expect(seen).toEqual([1, 2])
+  })
+
+  it("pulls frames lazily and closes the iterator when the consumer stops", async () => {
+    const pulled: Array<number> = []
+    let closed = false
+    async function* frames() {
+      try {
+        for (let i = 1; i <= 5; i++) {
+          pulled.push(i)
+          yield { isValue: () => i !== 1, value: i } // frame 1 is not a value frame
+        }
+      } finally {
+        closed = true
+      }
+    }
+    const fake = { query: () => ({ stream: frames }) } as unknown as Queryable["Service"]
+
+    const rows = await Effect.runPromise(
+      queryStream(Schema.Number, "SELECT 1").pipe(
+        Stream.take(2),
+        Stream.runCollect,
+        Effect.provideService(Queryable, fake)
+      )
+    )
+    expect(rows).toEqual([2, 3])
+    expect(pulled).toEqual([1, 2, 3])
+    expect(closed).toBe(true)
   })
 })
 

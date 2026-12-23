@@ -2,7 +2,7 @@
 
 Effect bindings for SurrealDB — Live Queries as Streams, SurrealQL results decoded through Schema, connections managed with Scope.
 
-Built for **effect v3** and the **surrealdb v2** JavaScript SDK (which targets SurrealDB server v3).
+Built for **effect v4** and the **surrealdb v2** JavaScript SDK (which targets SurrealDB server v3).
 
 ## Install
 
@@ -39,7 +39,7 @@ const program = query(Schema.Array(User), "SELECT name FROM user")
 Effect.runPromise(program.pipe(Effect.provide(DbLive)))
 ```
 
-From the environment (`SURREAL_URL`, `SURREAL_NAMESPACE`, `SURREAL_DATABASE`, `SURREAL_USERNAME`, `SURREAL_PASSWORD`, password redacted):
+From the environment (`SURREAL_URL`, `SURREAL_NAMESPACE`, `SURREAL_DATABASE`, `SURREAL_USERNAME`, `SURREAL_PASSWORD`, password redacted; all are required, and an empty value counts as missing):
 
 ```ts
 import { configRoot, layerConfig } from "effect-surrealdb"
@@ -69,6 +69,8 @@ The layer provides three services, all satisfied by providing the layer:
 - **`Queryable`** — what queries run against. Required by `query` / `run` / `runFunction` / `queryStream` / `Crud` / `Repository`; swapped to the transaction handle inside [`transaction`](#transactions).
 - **`Session`** — the auth/variable session. Required by `signin` / `signup` / `authenticate` / `invalidate` / `use` / `setParam` / `unsetParam`; swapped to a forked session inside [`withSession`](#sessions).
 
+Providing the same layer value again inside a program that already has it reuses the open connection, including its session state (effect v4 memoizes layers). For a separate connection use `Effect.provide(DbLive, { local: true })`; for an isolated session on the same connection use [`withSession`](#sessions).
+
 ## Query
 
 `query` runs a single-statement query and decodes its result through a `Schema`. Bindings are passed as a record and are never string-interpolated.
@@ -80,7 +82,7 @@ import { query, queryStream, run, runFunction } from "effect-surrealdb"
 const User = Schema.Struct({ name: Schema.String, age: Schema.Number })
 
 query(Schema.Array(User), "SELECT name, age FROM user WHERE age > $min", { min: 18 })
-// Effect<readonly User[], QueryError | ParseError, Queryable>
+// Effect<readonly User[], QueryError | SchemaError, Queryable>
 
 run("CREATE user SET name = 'Alice'; CREATE user SET name = 'Bob'")
 // raw per-statement results — the escape hatch for multi-statement scripts
@@ -155,7 +157,7 @@ SurrealDB only emits notifications for a table that already exists when the subs
 
 ## Repository
 
-A model-driven, bidirectional repository for a single table, built on `query` with bound parameters. The model must carry an `id` (a `RecordId`).
+A model-driven, bidirectional repository for a single table, built on `query` with bound parameters. The model must be a `Schema.Struct` or `Schema.Class` that carries an `id` (a `RecordId`).
 
 ```ts
 import { Effect, Schema } from "effect"
@@ -215,7 +217,7 @@ withSession(
 
 ## Errors
 
-All failures are tagged errors (`Data.TaggedError`): `ConnectionError`, `AuthError`, `QueryError`, `UnsupportedEngineError`. Schema decode failures surface as effect's `ParseResult.ParseError`.
+All failures are tagged errors (`Data.TaggedError`): `ConnectionError`, `AuthError`, `QueryError`, `UnsupportedEngineError`. Schema decode failures surface as effect's `Schema.SchemaError`.
 
 ## Scope
 

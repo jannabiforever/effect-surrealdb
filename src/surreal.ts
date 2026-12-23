@@ -1,5 +1,5 @@
 import { Config, Context, Effect, Exit, Layer, Redacted } from "effect"
-import type { ConfigError, Scope } from "effect"
+import type { Scope } from "effect"
 import { Surreal as SurrealClient } from "surrealdb"
 import type {
   AccessRecordAuth,
@@ -30,17 +30,18 @@ export interface SurrealConnection {
  * Built by {@link layer} / {@link make}, which connect (applying namespace, database, and
  * authentication) on acquire and `close` on release.
  */
-export class Surreal extends Context.Tag("effect-surrealdb/Surreal")<
-  Surreal,
-  SurrealConnection
->() {}
+export class Surreal extends Context.Service<Surreal, SurrealConnection>()(
+  "effect-surrealdb/Surreal"
+) {}
 
 /**
  * The session that auth and session-variable operations act on: a `SurrealSession`, which both the
  * primary connection and a forked session satisfy. Provided by the connection `layer`; swapped to a
  * forked session within {@link withSession}.
  */
-export class Session extends Context.Tag("effect-surrealdb/Session")<Session, SurrealSession>() {}
+export class Session extends Context.Service<Session, SurrealSession>()(
+  "effect-surrealdb/Session"
+) {}
 
 /** Options for opening a connection. */
 export interface SurrealOptions {
@@ -87,29 +88,33 @@ export const make = (
     ({ client }) => Effect.tryPromise(() => client.close()).pipe(Effect.ignore)
   )
 
-/** Derives the {@link Queryable} and {@link Session} services from the live connection. */
-const derivedLayer = Layer.merge(
-  Layer.effect(
-    Queryable,
-    Effect.map(Surreal, ({ client }) => client)
-  ),
-  Layer.effect(
-    Session,
-    Effect.map(Surreal, ({ client }) => client)
+/**
+ * Builds every service from one connection in a single layer. A shared "derived services" layer
+ * would be unsafe: layers are memoized by reference across nested `Effect.provide` calls, so an
+ * inner connection would be paired with the outer connection's {@link Queryable}.
+ */
+const connectionLayer = <E>(
+  connect: Effect.Effect<SurrealConnection, E, Scope.Scope>
+): Layer.Layer<Surreal | Queryable | Session, E> =>
+  Layer.effectContext(
+    Effect.map(connect, (connection) =>
+      Context.make(Surreal, connection).pipe(
+        Context.add(Queryable, connection.client),
+        Context.add(Session, connection.client)
+      )
+    )
   )
-)
 
 /** A `Layer` providing the {@link Surreal}, {@link Queryable} and {@link Session} services. */
 export const layer = (
   options: SurrealOptions
-): Layer.Layer<Surreal | Queryable | Session, ConnectionError> =>
-  Layer.provideMerge(derivedLayer, Layer.scoped(Surreal, make(options)))
+): Layer.Layer<Surreal | Queryable | Session, ConnectionError> => connectionLayer(make(options))
 
 /** As {@link layer}, sourcing options from a resolved `Config`. */
 export const layerConfig = (
   config: Config.Config<SurrealOptions>
-): Layer.Layer<Surreal | Queryable | Session, ConnectionError | ConfigError.ConfigError> =>
-  Layer.provideMerge(derivedLayer, Layer.scoped(Surreal, Effect.flatMap(config, make)))
+): Layer.Layer<Surreal | Queryable | Session, ConnectionError | Config.ConfigError> =>
+  connectionLayer(Effect.flatMap(config, make))
 
 /**
  * A `Config` for the common root-auth setup, read from the environment:
@@ -117,11 +122,11 @@ export const layerConfig = (
  */
 export const configRoot: Config.Config<SurrealOptions> = Config.map(
   Config.all({
-    url: Config.string("SURREAL_URL"),
-    namespace: Config.string("SURREAL_NAMESPACE"),
-    database: Config.string("SURREAL_DATABASE"),
-    username: Config.string("SURREAL_USERNAME"),
-    password: Config.redacted("SURREAL_PASSWORD")
+    url: Config.String("SURREAL_URL"),
+    namespace: Config.String("SURREAL_NAMESPACE"),
+    database: Config.String("SURREAL_DATABASE"),
+    username: Config.String("SURREAL_USERNAME"),
+    password: Config.Redacted("SURREAL_PASSWORD")
   }),
   ({ url, namespace, database, username, password }): SurrealOptions => ({
     url,
@@ -248,7 +253,7 @@ export const transaction = <A, E, R>(
       (txn) =>
         effect.pipe(
           Effect.provideService(Queryable, txn),
-          Effect.zipLeft(
+          Effect.tap(() =>
             Effect.tryPromise({
               try: () => txn.commit(),
               catch: (cause) => new QueryError({ query: "COMMIT TRANSACTION", cause })
