@@ -1,6 +1,6 @@
 # Scope (v1)
 
-Coverage boundary for `effect-surrealdb` against **effect@v3** and **surrealdb@v2**.
+Coverage boundary for `effect-surrealdb` against **effect@v4** and **surrealdb@v2**.
 
 ## Decisions
 
@@ -34,7 +34,7 @@ Coverage boundary for `effect-surrealdb` against **effect@v3** and **surrealdb@v
 - **Scalar codecs** — `RecordId` (`FromSelf` / `FromString` / `FromParts`) / `Duration` / `Decimal` /
   `Uuid` / `DateTime` / `Geometry` / `Table` / `RecordIdRange`.
 - **Error model** — `ConnectionError` / `AuthError` / `QueryError` / `UnsupportedEngineError`
-  (`Data.TaggedError`); decode failures surface as `ParseResult.ParseError`.
+  (`Data.TaggedError`); decode failures surface as `Schema.SchemaError`.
 
 ## Not yet covered (post-1.0)
 

@@ -1,4 +1,4 @@
-import { Either, Schema } from "effect"
+import { Effect, Result, Schema } from "effect"
 import {
   BoundIncluded,
   DateTime,
@@ -11,28 +11,38 @@ import {
   Table,
   Uuid
 } from "surrealdb"
-import { describe, expect, it } from "vitest"
+import { describe, expect, expectTypeOf, it } from "vitest"
 import {
   DatetimeFromDate,
   DatetimeFromSelf,
   DatetimeFromString,
+  DecimalFromSelf,
   DecimalFromString,
+  DurationFromSelf,
   DurationFromString,
   GeometryFromGeoJSON,
   GeometryFromSelf,
   RecordIdFromParts,
+  RecordIdFromSelf,
   RecordIdFromString,
   RecordIdRangeFromSelf,
   TableFromSelf,
   TableFromString,
+  UuidFromSelf,
   UuidFromString
 } from "../src/codecs.js"
 
-const decode = <A, I>(schema: Schema.Schema<A, I>) => Schema.decodeSync(schema)
-const encode = <A, I>(schema: Schema.Schema<A, I>) => Schema.encodeSync(schema)
-const decodeEither = <A, I>(schema: Schema.Schema<A, I>) => Schema.decodeEither(schema)
-const decodeUnknownEither = <A, I>(schema: Schema.Schema<A, I>) =>
-  Schema.decodeUnknownEither(schema)
+const decode = <A, I>(schema: Schema.Codec<A, I>) => Schema.decodeSync(schema)
+const encode = <A, I>(schema: Schema.Codec<A, I>) => Schema.encodeSync(schema)
+const decodeResult = <A, I>(schema: Schema.Codec<A, I>) => Schema.decodeResult(schema)
+const decodeUnknownResult = <A, I>(schema: Schema.Codec<A, I>) => Schema.decodeUnknownResult(schema)
+
+/** The `SchemaError` message of a failed result; fails the test if the result succeeded. */
+const failureMessage = <A>(result: Result.Result<A, Schema.SchemaError>): string => {
+  if (Result.isSuccess(result)) throw new Error("expected a failure")
+  expect(Schema.isSchemaError(result.failure)).toBe(true)
+  return result.failure.message
+}
 
 describe("RecordIdFromString", () => {
   it("decodes table:id into a RecordId", () => {
@@ -54,9 +64,9 @@ describe("RecordIdFromString", () => {
   })
 
   it("rejects input without a table:id shape", () => {
-    expect(Either.isLeft(decodeEither(RecordIdFromString)("nocolon"))).toBe(true)
-    expect(Either.isLeft(decodeEither(RecordIdFromString)(":missing-table"))).toBe(true)
-    expect(Either.isLeft(decodeEither(RecordIdFromString)("missing-id:"))).toBe(true)
+    expect(Result.isFailure(decodeResult(RecordIdFromString)("nocolon"))).toBe(true)
+    expect(Result.isFailure(decodeResult(RecordIdFromString)(":missing-table"))).toBe(true)
+    expect(Result.isFailure(decodeResult(RecordIdFromString)("missing-id:"))).toBe(true)
   })
 })
 
@@ -92,7 +102,7 @@ describe("DurationFromString", () => {
   })
 
   it("rejects an invalid duration", () => {
-    expect(Either.isLeft(decodeEither(DurationFromString)("not-a-duration"))).toBe(true)
+    expect(Result.isFailure(decodeResult(DurationFromString)("not-a-duration"))).toBe(true)
   })
 })
 
@@ -110,7 +120,7 @@ describe("DecimalFromString", () => {
   })
 
   it("rejects non-numeric input instead of silently yielding 0", () => {
-    expect(Either.isLeft(decodeEither(DecimalFromString)("xyz"))).toBe(true)
+    expect(Result.isFailure(decodeResult(DecimalFromString)("xyz"))).toBe(true)
   })
 })
 
@@ -124,7 +134,7 @@ describe("UuidFromString", () => {
   })
 
   it("rejects an invalid uuid", () => {
-    expect(Either.isLeft(decodeEither(UuidFromString)("nope"))).toBe(true)
+    expect(Result.isFailure(decodeResult(UuidFromString)("nope"))).toBe(true)
   })
 })
 
@@ -138,7 +148,7 @@ describe("DatetimeFromString", () => {
   })
 
   it("rejects an invalid datetime", () => {
-    expect(Either.isLeft(decodeEither(DatetimeFromString)("not-a-date"))).toBe(true)
+    expect(Result.isFailure(decodeResult(DatetimeFromString)("not-a-date"))).toBe(true)
   })
 })
 
@@ -181,7 +191,7 @@ describe("GeometryFromGeoJSON", () => {
 
   it("rejects an unknown geometry type", () => {
     expect(
-      Either.isLeft(decodeEither(GeometryFromGeoJSON)({ type: "Nope", coordinates: [] }))
+      Result.isFailure(decodeResult(GeometryFromGeoJSON)({ type: "Nope", coordinates: [] }))
     ).toBe(true)
   })
 })
@@ -209,6 +219,117 @@ describe("FromSelf guards", () => {
   it("GeometryFromSelf accepts any geometry subtype and rejects non-geometry", () => {
     const p = new GeometryPoint([1, 2])
     expect(decode(GeometryFromSelf)(p)).toBe(p)
-    expect(Either.isLeft(decodeUnknownEither(GeometryFromSelf)({ not: "a geometry" }))).toBe(true)
+    expect(Result.isFailure(decodeUnknownResult(GeometryFromSelf)({ not: "a geometry" }))).toBe(
+      true
+    )
+  })
+})
+
+describe("failure messages", () => {
+  it.each<[string, Schema.Codec<unknown, unknown>, unknown, string]>([
+    [
+      "RecordIdFromString",
+      RecordIdFromString,
+      "nocolon",
+      'Expected a "table:id" record id, received "nocolon"'
+    ],
+    [
+      "DurationFromString",
+      DurationFromString,
+      "nope",
+      'Expected a duration string, e.g. "1h30m", received "nope"'
+    ],
+    [
+      "DecimalFromString",
+      DecimalFromString,
+      " xyz ",
+      'Expected a decimal string, received " xyz "'
+    ],
+    ["UuidFromString", UuidFromString, "nope", 'Expected a UUID string, received "nope"'],
+    [
+      "DatetimeFromString",
+      DatetimeFromString,
+      "nope",
+      'Expected an ISO datetime string, received "nope"'
+    ],
+    ["DatetimeFromDate", DatetimeFromDate, new Date(NaN), "Expected a valid Date"],
+    [
+      "GeometryFromGeoJSON",
+      GeometryFromGeoJSON,
+      { type: "Point" },
+      "Expected a valid GeoJSON geometry"
+    ]
+  ])("%s reports its custom decode message", (_, schema, input, message) => {
+    expect(failureMessage(decodeUnknownResult(schema)(input))).toBe(message)
+  })
+
+  it("RecordIdFromString rejects encoding a complex id", () => {
+    const result = Schema.encodeResult(RecordIdFromString)(new RecordId("reading", ["temp", 42]))
+    expect(failureMessage(result)).toBe("RecordIdFromString supports string/number ids only")
+  })
+
+  it.each<[string, Schema.Codec<unknown, unknown>]>([
+    ["RecordId", RecordIdFromSelf],
+    ["Duration", DurationFromSelf],
+    ["Decimal", DecimalFromSelf],
+    ["Uuid", UuidFromSelf],
+    ["DateTime", DatetimeFromSelf],
+    ["Geometry", GeometryFromSelf],
+    ["Table", TableFromSelf],
+    ["RecordIdRange", RecordIdRangeFromSelf]
+  ])("the %s guard names the expected class", (name, schema) => {
+    expect(failureMessage(decodeUnknownResult(schema)({}))).toBe(`Expected ${name}`)
+  })
+
+  it("checks the encoded type before running the transform", () => {
+    expect(failureMessage(decodeUnknownResult(DecimalFromString)(1))).toBe("Expected string")
+  })
+
+  it("an SDK constructor that throws is a typed failure, not a defect", () => {
+    const error = Effect.runSync(
+      Effect.flip(Schema.decodeUnknownEffect(DurationFromString)("nope"))
+    )
+    expect(error._tag).toBe("SchemaError")
+  })
+})
+
+describe("composition", () => {
+  const Model = Schema.Struct({
+    id: RecordIdFromString,
+    tags: Schema.Array(UuidFromString),
+    ttl: Schema.optional(DurationFromString)
+  })
+
+  it("infers the decoded and encoded types", () => {
+    expectTypeOf<typeof Model.Type>().toEqualTypeOf<{
+      readonly id: RecordId
+      readonly tags: ReadonlyArray<Uuid>
+      readonly ttl?: Duration | undefined
+    }>()
+    expectTypeOf<typeof Model.Encoded>().toEqualTypeOf<{
+      readonly id: string
+      readonly tags: ReadonlyArray<string>
+      readonly ttl?: string | undefined
+    }>()
+    expectTypeOf<typeof Model.DecodingServices>().toEqualTypeOf<never>()
+    expectTypeOf<typeof Model.EncodingServices>().toEqualTypeOf<never>()
+  })
+
+  it("round-trips inside Struct, Array and optional", () => {
+    const full = { id: "user:1", tags: ["0190d2fd-0000-7000-8000-000000000000"], ttl: "1h30m" }
+    const decoded = decode(Model)(full)
+    expect(decoded.id).toBeInstanceOf(RecordId)
+    expect(decoded.tags[0]).toBeInstanceOf(Uuid)
+    expect(decoded.ttl).toBeInstanceOf(Duration)
+    expect(encode(Model)(decoded)).toEqual(full)
+
+    const withoutTtl = { id: "user:1", tags: [] }
+    expect(encode(Model)(decode(Model)(withoutTtl))).toEqual(withoutTtl)
+  })
+
+  it("reports the custom message with the path of the failing field", () => {
+    const message = failureMessage(decodeResult(Model)({ id: "user:1", tags: ["nope"] }))
+    expect(message).toContain('Expected a UUID string, received "nope"')
+    expect(message).toContain('at ["tags"][0]')
   })
 })

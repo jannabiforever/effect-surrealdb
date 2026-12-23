@@ -26,6 +26,6 @@ export class UnsupportedEngineError extends Data.TaggedError(
 
 /**
  * Union of all errors raised by this library.
- * Schema decode failures surface separately as Effect's `ParseResult.ParseError`.
+ * Schema decode failures surface separately as Effect's `Schema.SchemaError`.
  */
 export type SurrealError = ConnectionError | AuthError | QueryError | UnsupportedEngineError

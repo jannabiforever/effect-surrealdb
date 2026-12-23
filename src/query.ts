@@ -1,4 +1,4 @@
-import { Effect, Option, ParseResult, Schema, Stream } from "effect"
+import { Effect, Result, Schema, Stream } from "effect"
 import { QueryError } from "./error.js"
 import { Queryable } from "./queryable.js"
 
@@ -27,21 +27,19 @@ export const run = (
  * use {@link run} for multi-statement scripts.
  */
 export const query = <A, I>(
-  schema: Schema.Schema<A, I>,
+  schema: Schema.Codec<A, I>,
   surql: string,
   vars?: Record<string, unknown>
-): Effect.Effect<A, QueryError | ParseResult.ParseError, Queryable> =>
-  Effect.flatMap(
-    run(surql, vars),
-    (results): Effect.Effect<A, QueryError | ParseResult.ParseError> =>
-      results.length === 1
-        ? Schema.decodeUnknown(schema)(results[0])
-        : Effect.fail(
-            new QueryError({
-              query: surql,
-              cause: `Expected exactly one statement result, received ${results.length}`
-            })
-          )
+): Effect.Effect<A, QueryError | Schema.SchemaError, Queryable> =>
+  Effect.flatMap(run(surql, vars), (results): Effect.Effect<A, QueryError | Schema.SchemaError> =>
+    results.length === 1
+      ? Schema.decodeUnknownEffect(schema)(results[0])
+      : Effect.fail(
+          new QueryError({
+            query: surql,
+            cause: `Expected exactly one statement result, received ${results.length}`
+          })
+        )
   )
 
 /**
@@ -49,11 +47,11 @@ export const query = <A, I>(
  * through `schema`. Use for large result sets; `schema` describes one row (not an array).
  */
 export const queryStream = <A, I>(
-  schema: Schema.Schema<A, I>,
+  schema: Schema.Codec<A, I>,
   surql: string,
   vars?: Record<string, unknown>
-): Stream.Stream<A, QueryError | ParseResult.ParseError, Queryable> => {
-  const decode = Schema.decodeUnknown(schema)
+): Stream.Stream<A, QueryError | Schema.SchemaError, Queryable> => {
+  const decode = Schema.decodeUnknownEffect(schema)
   return Stream.unwrap(
     Effect.map(Queryable, (q) =>
       Stream.fromAsyncIterable(
@@ -62,8 +60,8 @@ export const queryStream = <A, I>(
       )
     )
   ).pipe(
-    Stream.filterMap((frame) => (frame.isValue() ? Option.some(frame.value) : Option.none())),
-    Stream.mapEffect(decode)
+    Stream.filterMap((frame) => (frame.isValue() ? Result.succeed(frame.value) : Result.failVoid)),
+    Stream.mapEffect((row) => decode(row))
   )
 }
 
@@ -72,13 +70,13 @@ export const queryStream = <A, I>(
  * through `schema`.
  */
 export const runFunction = <A, I>(
-  schema: Schema.Schema<A, I>,
+  schema: Schema.Codec<A, I>,
   name: string,
   args?: ReadonlyArray<unknown>
-): Effect.Effect<A, QueryError | ParseResult.ParseError, Queryable> =>
+): Effect.Effect<A, QueryError | Schema.SchemaError, Queryable> =>
   Effect.flatMap(Queryable, (q) =>
     Effect.tryPromise({
       try: () => q.run(name, args === undefined ? undefined : [...args]),
       catch: (cause) => new QueryError({ query: name, cause })
-    }).pipe(Effect.flatMap(Schema.decodeUnknown(schema)))
+    }).pipe(Effect.flatMap(Schema.decodeUnknownEffect(schema)))
   )

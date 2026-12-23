@@ -1,4 +1,4 @@
-import { Effect, ParseResult, Schema, Stream } from "effect"
+import { Effect, Queue, Schema, Stream } from "effect"
 import { Features, Table } from "surrealdb"
 import type { LiveAction, LiveMessage, Patch, RecordId } from "surrealdb"
 import { QueryError, UnsupportedEngineError } from "./error.js"
@@ -31,12 +31,12 @@ const rawLive = (
 ): Stream.Stream<LiveMessage, QueryError | UnsupportedEngineError, Surreal> => {
   const query = `LIVE SELECT${diff ? " DIFF" : ""} FROM ${table}`
 
-  return Stream.unwrapScoped(
+  return Stream.unwrap(
     Effect.gen(function* () {
       const { client, engine } = yield* Surreal
 
       if (!client.isFeatureSupported(Features.LiveQueries)) {
-        return yield* Effect.fail(new UnsupportedEngineError({ operation: "live", engine }))
+        return yield* new UnsupportedEngineError({ operation: "live", engine })
       }
 
       const subscription = yield* Effect.acquireRelease(
@@ -47,12 +47,12 @@ const rawLive = (
           },
           catch: (cause) => new QueryError({ query, cause })
         }),
-        (sub) => Effect.promise(() => sub.kill()).pipe(Effect.ignore)
+        (sub) => Effect.tryPromise(() => sub.kill()).pipe(Effect.ignore)
       )
 
-      return Stream.asyncPush<LiveMessage>((emit) =>
+      return Stream.callback<LiveMessage>((queue) =>
         Effect.acquireRelease(
-          Effect.sync(() => subscription.subscribe((message) => emit.single(message))),
+          Effect.sync(() => subscription.subscribe((message) => Queue.offerUnsafe(queue, message))),
           (unsubscribe) => Effect.sync(unsubscribe)
         )
       )
@@ -71,14 +71,14 @@ const rawLive = (
  * starts — define or seed the table before subscribing.
  */
 export const live = <A, I>(
-  schema: Schema.Schema<A, I>,
+  schema: Schema.Codec<A, I>,
   table: string
 ): Stream.Stream<
   LiveNotification<A>,
-  QueryError | UnsupportedEngineError | ParseResult.ParseError,
+  QueryError | UnsupportedEngineError | Schema.SchemaError,
   Surreal
 > => {
-  const decode = Schema.decodeUnknown(schema)
+  const decode = Schema.decodeUnknownEffect(schema)
   return rawLive(table, false).pipe(
     Stream.mapEffect((message) =>
       Effect.map(decode(message.value), (value) => ({

@@ -1,14 +1,18 @@
 import { createNodeEngines } from "@surrealdb/node"
-import { Effect, Schema } from "effect"
+import { Config, ConfigProvider, Effect, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import { AuthError } from "../src/error.js"
+import { Queryable } from "../src/queryable.js"
 import { query } from "../src/query.js"
 import {
+  Session,
   Surreal,
+  configRoot,
   exportDb,
   importDb,
   invalidate,
   layer,
+  layerConfig,
   setParam,
   signin,
   unsetParam,
@@ -55,7 +59,106 @@ describe("connection layer", () => {
     )
 
     expect(error).toBeInstanceOf(AuthError)
-    expect(error._tag).toBe("AuthError")
+    expect(error._tag).toBe("effect-surrealdb/AuthError")
+  })
+
+  it("shares one connection between its services and closes it on scope exit", async () => {
+    const client = await Effect.runPromise(
+      Effect.gen(function* () {
+        const { client } = yield* Surreal
+        expect(yield* Queryable).toBe(client)
+        expect(yield* Session).toBe(client)
+        expect(client.status).toBe("connected")
+        return client
+      }).pipe(Effect.provide(memLayer))
+    )
+    expect(client.status).toBe("disconnected")
+  })
+
+  it("keeps the services of nested connection layers paired", async () => {
+    const other = layer({
+      url: "mem://",
+      namespace: "test",
+      database: "other",
+      engines: createNodeEngines()
+    })
+    const databases = Effect.gen(function* () {
+      const { client } = yield* Surreal
+      expect(yield* Queryable).toBe(client)
+      expect(yield* Session).toBe(client)
+      return client.database
+    })
+
+    const result = await Effect.runPromise(
+      Effect.all([databases, databases.pipe(Effect.provide(other)), databases]).pipe(
+        Effect.provide(memLayer)
+      )
+    )
+    expect(result).toEqual(["test", "other", "test"])
+  })
+
+  it("shares the connection when the same layer is provided again, unless local", async () => {
+    const program = Effect.gen(function* () {
+      const outer = (yield* Surreal).client
+      const again = yield* Surreal.pipe(Effect.provide(memLayer))
+      const local = yield* Surreal.pipe(Effect.provide(memLayer, { local: true }))
+      return { again: again.client === outer, local: local.client === outer }
+    })
+
+    const same = await Effect.runPromise(program.pipe(Effect.provide(memLayer)))
+    expect(same).toEqual({ again: true, local: false })
+  })
+})
+
+describe("layerConfig", () => {
+  const env = {
+    SURREAL_URL: "mem://",
+    SURREAL_NAMESPACE: "test",
+    SURREAL_DATABASE: "test",
+    SURREAL_USERNAME: "root",
+    SURREAL_PASSWORD: "hunter2"
+  }
+  const withEnv = (vars: Record<string, string>) =>
+    ConfigProvider.layer(ConfigProvider.fromEnv({ env: vars }))
+
+  it("fails with a ConfigError naming the missing variable", async () => {
+    const { SURREAL_PASSWORD: _, ...incomplete } = env
+    const error = await Effect.runPromise(
+      Effect.void.pipe(
+        Effect.provide(layerConfig(configRoot)),
+        Effect.flip,
+        Effect.provide(withEnv(incomplete))
+      )
+    )
+    expect(error).toBeInstanceOf(Config.ConfigError)
+    expect(error._tag).toBe("ConfigError")
+    expect(String(error)).toContain("SURREAL_PASSWORD")
+  })
+
+  it("reads root credentials from the environment", async () => {
+    const options = await Effect.runPromise(configRoot.pipe(Effect.provide(withEnv(env))))
+    expect(options).toEqual({
+      url: "mem://",
+      namespace: "test",
+      database: "test",
+      auth: { username: "root", password: "hunter2" }
+    })
+  })
+
+  it("connects from a resolved config", async () => {
+    const config = Config.map(Config.String("SURREAL_URL"), (url) => ({
+      url,
+      namespace: "test",
+      database: "test",
+      engines: createNodeEngines()
+    }))
+    const result = await Effect.runPromise(
+      query(Schema.Number, "RETURN 1").pipe(
+        Effect.provide(layerConfig(config)),
+        Effect.provide(withEnv(env))
+      )
+    )
+    expect(result).toBe(1)
   })
 })
 

@@ -8,7 +8,6 @@ import type { SurrealQueryable } from "surrealdb"
  *
  * Provided by the connection `layer`; swapped to the transaction handle within `transaction`.
  */
-export class Queryable extends Context.Tag("effect-surrealdb/Queryable")<
-  Queryable,
-  SurrealQueryable
->() {}
+export class Queryable extends Context.Service<Queryable, SurrealQueryable>()(
+  "effect-surrealdb/Queryable"
+) {}
