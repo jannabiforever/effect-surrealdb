@@ -116,9 +116,15 @@ export const RecordIdFromParts: Schema.Codec<RecordId, RecordIdParts> = Schema.S
 }).pipe(
   Schema.decodeTo(
     RecordIdFromSelf,
-    SchemaTransformation.transform({
-      decode: (parts) => new RecordId(parts.table, parts.id as RecordIdValue),
-      encode: (r) => ({ table: r.table.name, id: r.id })
+    SchemaTransformation.transformEffect({
+      decode: (parts, options) => {
+        try {
+          return Effect.succeed(new RecordId(parts.table, parts.id as RecordIdValue))
+        } catch {
+          return fail("Expected a valid record id value", parts, options)
+        }
+      },
+      encode: (r) => Effect.succeed({ table: r.table.name, id: r.id })
     })
   )
 )
@@ -157,7 +163,11 @@ export const DecimalFromString: Schema.Codec<Decimal, string> = Schema.String.pi
         if (!DECIMAL_PATTERN.test(trimmed)) {
           return fail(`Expected a decimal string, received ${JSON.stringify(s)}`, s, options)
         }
-        return Effect.succeed(new Decimal(trimmed))
+        try {
+          return Effect.succeed(new Decimal(trimmed))
+        } catch {
+          return fail(`Expected a representable decimal, received ${JSON.stringify(s)}`, s, options)
+        }
       },
       encode: (d) => Effect.succeed(d.toString())
     })
