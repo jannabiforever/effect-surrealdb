@@ -288,6 +288,6 @@ export const withSession = <A, E, R>(
         effect.pipe(
           Effect.provide(Context.make(Session, session).pipe(Context.add(Queryable, session)))
         ),
-      (session) => Effect.tryPromise(() => session.reset()).pipe(Effect.ignore)
+      (session) => Effect.tryPromise(() => session.closeSession()).pipe(Effect.ignore)
     )
   )

@@ -1,8 +1,8 @@
 import { createNodeEngines } from "@surrealdb/node"
-import { Effect, Schema } from "effect"
+import { Effect, Exit, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import { query, run } from "../src/query.js"
-import { layer, use, withSession } from "../src/surreal.js"
+import { layer, Session, use, withSession } from "../src/surreal.js"
 
 const memLayer = layer({
   url: "mem://",
@@ -34,5 +34,28 @@ describe("withSession", () => {
     )
     expect(forkResult.map((p) => p.name)).toEqual(["Fork"]) // fork sees only its own ns/db
     expect(mainResult.map((p) => p.name)).toEqual(["Main"]) // primary session is unaffected
+  })
+
+  it.each([
+    ["succeeds", Effect.void],
+    ["fails", Effect.fail("boom")],
+    ["is interrupted", Effect.interrupt]
+  ])("closes the forked session when the effect %s", async (_, end) => {
+    const program = Effect.gen(function* () {
+      const primary = yield* Session
+      let fork: Session["Service"] | undefined
+      const exit = yield* withSession(
+        Effect.gen(function* () {
+          fork = yield* Session
+          expect(fork.isValid).toBe(true)
+          yield* end
+        })
+      ).pipe(Effect.exit)
+      return { exit, fork: fork?.isValid, primary: primary.isValid, after: yield* run("RETURN 1") }
+    })
+
+    const result = await Effect.runPromise(program.pipe(Effect.provide(memLayer)))
+    expect(Exit.isSuccess(result.exit)).toBe(end === Effect.void)
+    expect(result).toMatchObject({ fork: false, primary: true, after: [1] })
   })
 })

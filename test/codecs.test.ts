@@ -245,6 +245,12 @@ describe("failure messages", () => {
       " xyz ",
       'Expected a decimal string, received " xyz "'
     ],
+    [
+      "DecimalFromString (huge exponent)",
+      DecimalFromString,
+      "1e1000000000",
+      'Expected a representable decimal, received "1e1000000000"'
+    ],
     ["UuidFromString", UuidFromString, "nope", 'Expected a UUID string, received "nope"'],
     [
       "DatetimeFromString",
@@ -261,6 +267,12 @@ describe("failure messages", () => {
     ]
   ])("%s reports its custom decode message", (_, schema, input, message) => {
     expect(failureMessage(decodeUnknownResult(schema)(input))).toBe(message)
+  })
+
+  it.each([null, undefined, true])("RecordIdFromParts rejects the id %s", (id) => {
+    expect(failureMessage(decodeUnknownResult(RecordIdFromParts)({ table: "a", id }))).toBe(
+      "Expected a valid record id value"
+    )
   })
 
   it("RecordIdFromString rejects encoding a complex id", () => {
