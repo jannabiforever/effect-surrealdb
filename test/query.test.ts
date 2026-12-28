@@ -97,6 +97,20 @@ describe("queryStream", () => {
     expect((error as QueryError).query).toBe("SELECT * FROM")
   })
 
+  it.each(["THROW 'x'", "RETURN fn::nope()"])(
+    "fails with QueryError when %s fails",
+    async (sql) => {
+      const error = await Effect.runPromise(
+        Stream.runCollect(queryStream(Schema.Unknown, sql)).pipe(
+          Effect.flip,
+          Effect.provide(memLayer)
+        )
+      )
+      expect(error).toBeInstanceOf(QueryError)
+      expect(error).toMatchObject({ query: sql, cause: expect.any(Error) })
+    }
+  )
+
   it("fails with SchemaError on the first row that does not decode", async () => {
     const seen: Array<number> = []
     const error = await Effect.runPromise(
@@ -117,7 +131,7 @@ describe("queryStream", () => {
       try {
         for (let i = 1; i <= 5; i++) {
           pulled.push(i)
-          yield { isValue: () => i !== 1, value: i } // frame 1 is not a value frame
+          yield { isDone: () => i === 1, isError: () => false, value: i } // frame 1 is not a value frame
         }
       } finally {
         closed = true

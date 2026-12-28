@@ -1,4 +1,5 @@
-import { Effect, Result, Schema, Stream } from "effect"
+import { Effect, Schema, Stream } from "effect"
+import type { ValueFrame } from "surrealdb"
 import { QueryError } from "./error.js"
 import { Queryable } from "./queryable.js"
 
@@ -45,6 +46,8 @@ export const query = <A, I>(
 /**
  * Run a single-statement query and yield its rows incrementally as a `Stream`, decoding each row
  * through `schema`. Use for large result sets; `schema` describes one row (not an array).
+ *
+ * A statement that fails ends the stream with a {@link QueryError}, after any rows already emitted.
  */
 export const queryStream = <A, I>(
   schema: Schema.Codec<A, I>,
@@ -60,8 +63,12 @@ export const queryStream = <A, I>(
       )
     )
   ).pipe(
-    Stream.filterMap((frame) => (frame.isValue() ? Result.succeed(frame.value) : Result.failVoid)),
-    Stream.mapEffect((row) => decode(row))
+    Stream.filter((frame) => !frame.isDone()),
+    Stream.mapEffect((frame): Effect.Effect<A, QueryError | Schema.SchemaError> => {
+      // The SDK yields statement errors as frames instead of rejecting the iterator.
+      if (frame.isError()) return Effect.fail(new QueryError({ query: surql, cause: frame.error }))
+      return decode((frame as ValueFrame<unknown, false>).value)
+    })
   )
 }
 
